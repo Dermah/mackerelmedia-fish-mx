@@ -163,15 +163,20 @@ const handleSize = () => (coarse ? 22 : 8) / pxScale()
 const handles = [0, 0.5, 1].flatMap((hy) => [0, 0.5, 1].filter((hx) => hx !== 0.5 || hy !== 0.5).map((hx) => ({ hx, hy })))
 const selBox = () => selectionBounds(doc.value, baseItems.value, selection.value)
 let transform: ((e: ToolEvent) => Matrix) | null = null
+type Grab = { cursor: string; make: (e: ToolEvent) => Matrix }
+// Circular-arrow cursor shown where a drag would rotate.
+const rotateCursor = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><path d="M15 5A7 7 0 1 0 17 11" fill="none" stroke="#fff" stroke-width="4"/><path d="M15 5A7 7 0 1 0 17 11" fill="none" stroke="#000" stroke-width="1.5"/><path d="M11 2h6v6z" stroke="#fff"/></svg>')}") 10 10, alias`
 
-function transformFor(box: Rect, pt: Point): ((e: ToolEvent) => Matrix) | null {
+/** What a drag starting at `s` would do to the selection box, or null if it misses the box. */
+function transformFor(box: Rect, s: Point): Grab | null {
   const hs = handleSize()
-  const s = start.pt
+  const pt = s
   const ratio = (now: number, from: number, anchor: number) => (Math.abs(from - anchor) < 1e-6 ? 1 : (now - anchor) / (from - anchor))
   for (const { hx, hy } of handles) {
     if (Math.abs(pt.x - (box.x + hx * box.w)) > hs || Math.abs(pt.y - (box.y + hy * box.h)) > hs) continue
     const anchor = { x: box.x + (1 - hx) * box.w, y: box.y + (1 - hy) * box.h }
-    return (e) => {
+    const cursor = hx === 0.5 ? 'ns-resize' : hy === 0.5 ? 'ew-resize' : hx === hy ? 'nwse-resize' : 'nesw-resize'
+    return { cursor, make: (e) => {
       let sx = hx === 0.5 ? 1 : ratio(e.pt.x, s.x, anchor.x)
       let sy = hy === 0.5 ? 1 : ratio(e.pt.y, s.y, anchor.y)
       if (e.shift && hx !== 0.5 && hy !== 0.5) {
@@ -180,34 +185,48 @@ function transformFor(box: Rect, pt: Point): ((e: ToolEvent) => Matrix) | null {
         sy = k * Math.sign(sy || 1)
       }
       return scaleAbout(sx, sy, anchor)
-    }
+    } }
   }
   const inside = pt.x >= box.x - hs && pt.x <= box.x + box.w + hs && pt.y >= box.y - hs && pt.y <= box.y + box.h + hs
   if (inside) {
     const edges = [
-      { d: Math.abs(pt.y - box.y), make: (e: ToolEvent) => skewAbout((e.pt.x - s.x) / (s.y - (box.y + box.h) || 1), 0, { x: 0, y: box.y + box.h }) },
-      { d: Math.abs(pt.y - box.y - box.h), make: (e: ToolEvent) => skewAbout((e.pt.x - s.x) / (s.y - box.y || 1), 0, { x: 0, y: box.y }) },
-      { d: Math.abs(pt.x - box.x), make: (e: ToolEvent) => skewAbout(0, (e.pt.y - s.y) / (s.x - (box.x + box.w) || 1), { x: box.x + box.w, y: 0 }) },
-      { d: Math.abs(pt.x - box.x - box.w), make: (e: ToolEvent) => skewAbout(0, (e.pt.y - s.y) / (s.x - box.x || 1), { x: box.x, y: 0 }) },
+      { d: Math.abs(pt.y - box.y), cursor: 'ew-resize', make: (e: ToolEvent) => skewAbout((e.pt.x - s.x) / (s.y - (box.y + box.h) || 1), 0, { x: 0, y: box.y + box.h }) },
+      { d: Math.abs(pt.y - box.y - box.h), cursor: 'ew-resize', make: (e: ToolEvent) => skewAbout((e.pt.x - s.x) / (s.y - box.y || 1), 0, { x: 0, y: box.y }) },
+      { d: Math.abs(pt.x - box.x), cursor: 'ns-resize', make: (e: ToolEvent) => skewAbout(0, (e.pt.y - s.y) / (s.x - (box.x + box.w) || 1), { x: box.x + box.w, y: 0 }) },
+      { d: Math.abs(pt.x - box.x - box.w), cursor: 'ns-resize', make: (e: ToolEvent) => skewAbout(0, (e.pt.y - s.y) / (s.x - box.x || 1), { x: box.x, y: 0 }) },
     ].sort((a, b) => a.d - b.d)
-    if (edges[0].d <= hs / 2) return edges[0].make
-    return (e) => translation(e.pt.x - s.x, e.pt.y - s.y)
+    if (edges[0].d <= hs / 2) return edges[0]
+    return { cursor: 'move', make: (e) => translation(e.pt.x - s.x, e.pt.y - s.y) }
   }
   const c = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
   const nearCorner = [0, 1].some((hx) => [0, 1].some((hy) => Math.hypot(pt.x - box.x - hx * box.w, pt.y - box.y - hy * box.h) < hs * 3.5))
   if (!nearCorner) return null
   const from = Math.atan2(s.y - c.y, s.x - c.x)
-  return (e) => {
+  return { cursor: rotateCursor, make: (e) => {
     const turn = Math.atan2(e.pt.y - c.y, e.pt.x - c.x) - from
     return rotateAbout(e.shift ? Math.round(turn / (Math.PI / 4)) * (Math.PI / 4) : turn, c) // shift: 45 degree steps
-  }
+  } }
+}
+
+/** Cursor for the Free Transform tool hovering at `pt`, so the scale, skew and rotate zones are findable. */
+export function transformCursor(pt: Point) {
+  const box = selBox()
+  return (box && transformFor(box, pt)?.cursor) ?? 'default'
+}
+
+/** Right-click selects what is under the pointer first, as Flash does, unless it is already selected. */
+export function selectAt(pt: Point) {
+  pickLayer(pt)
+  const h = hit(pt)
+  if (!h) selection.value = new Set()
+  else if (!selection.value.has(h.id)) selection.value = new Set([h.id])
 }
 
 const freeTransform: StageTool = {
   down(e) {
     start = e
     const box = selBox()
-    transform = box && transformFor(box, e.pt)
+    transform = (box && transformFor(box, e.pt)?.make) ?? null
     if (!transform) arrow.down!(e) // nothing grabbed: behave as the Arrow tool, to pick what to transform
   },
   move(e) {

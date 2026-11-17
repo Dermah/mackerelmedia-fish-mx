@@ -5,6 +5,7 @@ import { addLayer, clearKeyframe, deleteLayer, insertFrame, insertKeyframe, remo
 import { askSymbol } from './Dialog'
 import {
   baseItems, commit, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
+  tool,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -118,6 +119,7 @@ export const actions: Record<string, () => void> = {
   Ungroup: release(false),
   'Break Apart': release(true),
   'Convert to Symbol...': toSymbol,
+  'Free Transform': () => (tool.value = 'freeTransform'),
   'New Symbol...': newSymbol,
   'Edit Symbols': () => exitEdit(parents.value.length),
   Layer: insertLayer,

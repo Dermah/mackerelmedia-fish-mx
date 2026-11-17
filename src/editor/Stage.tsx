@@ -1,11 +1,12 @@
 import { effect } from '@preact/signals'
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { showContext } from './MenuBar'
 import type { Point } from '../core/model'
 import { apply, invert } from '../core/matrix'
 import { timelineOf } from '../core/model'
 import { drawItems, drawTimeline } from '../core/render'
 import { canEdit, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
-import { drawOverlay, pickLayer, tools, type ToolEvent } from './stageTools'
+import { drawOverlay, pickLayer, selectAt, tools, transformCursor, type ToolEvent } from './stageTools'
 
 // Diagnostic readout for problems that only show on a real device: open the app with ?debug.
 const hud = location.search.includes('debug')
@@ -22,6 +23,9 @@ export function clientToLocal(clientX: number, clientY: number): Point | null {
   return apply(invert(ctxMatrix.value), { x: (clientX - r.left - v.x) / v.zoom, y: (clientY - r.top - v.y) / v.zoom })
 }
 
+// Flash MX's stage menu, trimmed to commands that exist (the rest show greyed out).
+const stageMenu = ['Cut', 'Copy', 'Paste', '-', 'Free Transform', 'Group', 'Ungroup', 'Break Apart', '-', 'Convert to Symbol...', '-', 'Select All', 'Deselect All', 'Clear']
+
 let spaceDown = false
 addEventListener('keydown', (e) => e.code === 'Space' && !(e.target as Element).closest?.('input, select, button') && (spaceDown = true))
 addEventListener('keyup', (e) => e.code === 'Space' && (spaceDown = false))
@@ -32,6 +36,7 @@ let active: (typeof tools)[string] | null = null
 let pinch: { dist: number; mid: Point } | null = null
 
 export function Stage() {
+  const [hover, setHover] = useState('default')
   const ref = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -159,7 +164,8 @@ export function Stage() {
     }
   }
   const move = (e: PointerEvent) => {
-  stats.events++
+    stats.events++
+    if (!pointers.size && tool.value === 'freeTransform' && e.pointerType === 'mouse') setHover(transformCursor(toEvent(e).pt))
     if (!pointers.has(e.pointerId)) return
     const ev = toEvent(e)
     pointers.set(e.pointerId, ev.screen)
@@ -188,7 +194,17 @@ export function Stage() {
     else view.value = { ...view.value, x: view.value.x - e.deltaX, y: view.value.y - e.deltaY }
   }
 
-  const cursor = { hand: 'grab', zoom: 'zoom-in', arrow: 'default' }[tool.value] ?? 'crosshair'
+  const cursor = tool.value === 'freeTransform' ? hover : ({ hand: 'grab', zoom: 'zoom-in', arrow: 'default' }[tool.value] ?? 'crosshair')
+  // Long-press on touch fires this mid-gesture: drop whatever the press started. A mouse right-click selects first.
+  const contextMenu = (e: MouseEvent) => {
+    const touch = pointers.size > 0
+    active?.cancel?.()
+    active = null
+    if (touch) revert()
+    pointers.clear()
+    if (!touch) selectAt(toEvent(e as PointerEvent).pt)
+    showContext(e, stageMenu)
+  }
   return (
     // The wrapper takes the layout size; the canvas is absolutely positioned inside it so its
     // pixel size can never feed back into layout (which made it grow every frame on phones).
@@ -201,7 +217,7 @@ export function Stage() {
       onPointerUp={up}
       onPointerCancel={up}
       onWheel={wheel}
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={contextMenu}
     />
     </div>
   )
