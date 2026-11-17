@@ -22,8 +22,9 @@ export const coarse = matchMedia('(pointer: coarse)').matches
 
 // Document and undo. `doc` may hold an uncommitted preview while a drag is in progress;
 // history only ever holds committed documents.
-// shortcut: autosave is one localStorage entry (about 5 MB); move to IndexedDB when bitmaps arrive.
-const AUTOSAVE = 'fishmx.autosave'
+// Autosave goes to IndexedDB (no practical size limit) and, while it fits, to localStorage as well.
+// Each copy carries the time it was written; on start the newer one wins.
+const AUTOSAVE = 'fishmx.autosave', AUTOSAVE_AT = 'fishmx.autosaveAt'
 function restore(): Doc {
   try {
     const saved = localStorage.getItem(AUTOSAVE)
@@ -33,6 +34,18 @@ function restore(): Doc {
   }
   return emptyDoc()
 }
+type Saved = { at: number; text: string }
+const idb = new Promise<IDBDatabase | null>((done) => {
+  try {
+    const req = indexedDB.open('fishmx', 1)
+    req.onupgradeneeded = () => req.result.createObjectStore('autosave')
+    req.onsuccess = () => done(req.result)
+    req.onerror = () => done(null)
+  } catch {
+    done(null) // no IndexedDB (private mode in some browsers): localStorage only
+  }
+})
+const idbStore = (db: IDBDatabase, mode: IDBTransactionMode) => db.transaction('autosave', mode).objectStore('autosave')
 const history = signal<Doc[]>([restore()])
 const at = signal(0)
 export const committed = computed(() => history.value[at.value])
@@ -45,12 +58,41 @@ export function commit(next: Doc) {
   }
   doc.value = next
 }
-effect(() => {
+// nothing is written until IndexedDB's copy has been read and compared, so neither copy is overwritten unseen
+let idbRead = false
+function autosave(d: Doc) {
+  if (!idbRead) return
+  const text = JSON.stringify(d), now = Date.now()
   try {
-    localStorage.setItem(AUTOSAVE, JSON.stringify(committed.value))
+    localStorage.setItem(AUTOSAVE, text)
+    localStorage.setItem(AUTOSAVE_AT, String(now))
   } catch {
-    // storage full or blocked: the document still lives in memory and can be saved to a file
+    // too big or blocked: IndexedDB has it (or, failing that, the document lives in memory and can be saved to a file)
   }
+  idb.then((db) => db && idbStore(db, 'readwrite').put({ at: now, text } satisfies Saved, 'doc'))
+}
+effect(() => autosave(committed.value))
+idb.then(async (db) => {
+  const saved = db && (await new Promise<Saved | null>((done) => {
+    const req = idbStore(db, 'readonly').get('doc')
+    req.onsuccess = () => done(req.result ?? null)
+    req.onerror = () => done(null)
+  }))
+  let lsAt = 0
+  try {
+    lsAt = +(localStorage.getItem(AUTOSAVE_AT) ?? 0)
+  } catch {
+    // blocked: treat as older
+  }
+  // only if nothing has been done yet in this session
+  if (saved && saved.at > lsAt && history.value.length === 1)
+    try {
+      loadDoc(parseDoc(saved.text))
+    } catch {
+      // a damaged copy: keep what localStorage gave
+    }
+  idbRead = true
+  autosave(committed.value)
 })
 /** Replace the whole document (New, Open). Clears undo history. */
 export function loadDoc(d: Doc) {
