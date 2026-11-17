@@ -165,12 +165,12 @@ const release = (instances: boolean) => () => {
 const symbolName = () => `Symbol ${Object.keys(committed.value.library).length + 1}`
 const toSymbol = () => {
   if (!selection.value.size) return
-  askSymbol('Convert to Symbol', symbolName(), (name, kind) => {
-    const made = convertToSymbol(committed.value, loc.value, selection.value, name, kind)
+  askSymbol('Convert to Symbol', symbolName(), (name, kind, reg) => {
+    const made = convertToSymbol(committed.value, loc.value, selection.value, name, kind, reg)
     if (!made) return
     commit(made.doc)
     selection.value = new Set([made.instance.id])
-  })
+  }, true)
 }
 const newSymbol = () =>
   askSymbol('Create New Symbol', symbolName(), (name, kind) => {

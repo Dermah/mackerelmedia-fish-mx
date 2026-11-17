@@ -992,6 +992,15 @@ input.tl-name {
   align-items: start;
   padding: 12px 10px 8px;
 }
+.reg-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 18px);
+  justify-content: start;
+  gap: 2px;
+}
+.reg-grid input {
+  margin: 2px;
+}
 .dialog-radios {
   display: grid;
   gap: 4px;

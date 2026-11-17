@@ -4,11 +4,12 @@ import { commit, committed, loc, showFrame } from './state'
 import { updateLayer } from '../core/timeline'
 import { timelineOf } from '../core/model'
 
-type Ask = { title: string; name: string; done: (name: string, kind: SymbolKind) => void }
+type Reg = { x: number; y: number }
+type Ask = { title: string; name: string; reg?: boolean; done: (name: string, kind: SymbolKind, reg: Reg) => void }
 const asking = signal<Ask | null>(null)
 
 /** Shows the Convert to Symbol / Create New Symbol dialog; `done` runs only if the user confirms. */
-export const askSymbol = (title: string, name: string, done: Ask['done']) => (asking.value = { title, name, done })
+export const askSymbol = (title: string, name: string, done: Ask['done'], reg = false) => (asking.value = { title, name, done, reg })
 
 const kinds: [SymbolKind, string][] = [['movieclip', 'Movie Clip'], ['button', 'Button'], ['graphic', 'Graphic']]
 
@@ -22,8 +23,9 @@ export function SymbolDialog() {
     const data = new FormData(e.currentTarget as HTMLFormElement)
     const name = String(data.get('name')).trim()
     if (!name) return
+    const [x, y] = String(data.get('reg') ?? '0.5,0.5').split(',').map(Number)
     close()
-    a.done(name, data.get('kind') as SymbolKind)
+    a.done(name, data.get('kind') as SymbolKind, { x, y })
   }
   return (
     <div class="modal" role="dialog" aria-modal="true" aria-label={a.title} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && close())}>
@@ -45,6 +47,17 @@ export function SymbolDialog() {
               </label>
             ))}
           </div>
+          {a.reg && (
+            <>
+              <span>Registration:</span>
+              {/* Flash MX's 9-point grid: where the symbol's registration point goes on the selection */}
+              <div class="reg-grid" role="radiogroup" aria-label="Registration">
+                {[0, 0.5, 1].flatMap((y) => [0, 0.5, 1].map((x) => (
+                  <input type="radio" name="reg" value={`${x},${y}`} aria-label={`Registration ${x},${y}`} checked={x === 0.5 && y === 0.5} />
+                )))}
+              </div>
+            </>
+          )}
           <div class="dialog-buttons">
             <button class="btn" type="submit">OK</button>
             <button class="btn" type="button" onClick={close}>Cancel</button>

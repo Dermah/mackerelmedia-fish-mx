@@ -42,7 +42,7 @@ test('Create Motion Tween wraps raw drawing in a symbol, adds an end keyframe, a
   const inst = getItems(d, endLoc)!.find((i) => i.type === 'instance') as Instance
   d = setItems(d, endLoc, [{ ...inst, matrix: translation(90, 0) }])
   const mid = itemsAt(layer(d), layer(d).keyframes[0], 3).find((i) => i.type === 'instance') as Instance
-  close(mid.matrix, translation(30, 0))
+  close(mid.matrix, translation(5 + 85 / 3, 5 - 5 / 3)) // from its centre (5,5) a third of the way to (90,0)
   expect(getItems(d, { ...at, frame: 3 })).toContainEqual(mid)
 })
 

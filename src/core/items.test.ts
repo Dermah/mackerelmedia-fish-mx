@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { rectCmds } from './geom'
 import { arrange, breakApart, convertToSymbol, deleteSelection, groupSelection, itemBounds, selectionBounds, symbolUses, transformSelection, wouldNest } from './items'
-import { apply, invert, multiply, rotateAbout, scaleAbout, skewAbout, translation, type Matrix } from './matrix'
+import { apply, identity, invert, multiply, rotateAbout, scaleAbout, skewAbout, translation, type Matrix } from './matrix'
 import { emptyDoc, getItems, getPaths, parseDoc, setItems, setPaths, type Item, type Loc } from './model'
 
 const loc: Loc = { scene: 0, layer: 0, frame: 0 }
@@ -89,4 +89,11 @@ test('arrange moves items up and down the stack; raw drawing stays beneath', () 
   expect(ids(arrange(list, new Set(['a', 'b']), 'forward'))).toBe('scab')
   expect(ids(arrange(list, new Set(['c']), 'backward'))).toBe('sacb')
   expect(ids(arrange(list, new Set(['a']), 'backward'))).toBe('sabc')
+})
+
+test('Convert to Symbol puts the registration point where asked', () => {
+  const d = setItems(emptyDoc(), { scene: 0, layer: 0, frame: 0 }, [{ type: 'shape', id: 's', paths: [{ id: 'a', cmds: rectCmds({ x: 10, y: 20 }, { x: 50, y: 60 }), fill: '#f00' }] }])
+  const made = convertToSymbol(d, { scene: 0, layer: 0, frame: 0 }, new Set(['a']), 'S', 'graphic', { x: 0.5, y: 0.5 })!
+  expect(made.instance.matrix).toEqual(translation(30, 40))
+  expect(itemBounds(made.doc, { ...made.instance, matrix: identity })).toEqual({ x: -20, y: -20, w: 40, h: 40 })
 })

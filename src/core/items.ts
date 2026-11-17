@@ -97,15 +97,16 @@ export function breakApart(doc: Doc, items: Item[], sel: Set<string>, instances:
 }
 
 /** Convert to Symbol: moves the selection into a new library symbol and leaves an instance in its place. */
-export function convertToSymbol(doc: Doc, loc: Loc, sel: Set<string>, name: string, kind: SymbolKind): { doc: Doc; instance: Instance } | null {
+/** `reg` places the registration point (what the instance turns and scales about) as a fraction of the selection's box: 0,0 is its top-left, 0.5,0.5 its centre. */
+export function convertToSymbol(doc: Doc, loc: Loc, sel: Set<string>, name: string, kind: SymbolKind, reg = { x: 0, y: 0 }): { doc: Doc; instance: Instance } | null {
   const grouped = groupSelection(getItems(doc, loc) ?? [], sel)
   const box = grouped && itemBounds(doc, grouped.group)
   if (!grouped || !box) return null
-  // The symbol's registration point is the top-left of the selection.
-  const toSymbol = translation(-box.x, -box.y)
+  const o = { x: box.x + reg.x * box.w, y: box.y + reg.y * box.h }
+  const toSymbol = translation(-o.x, -o.y)
   const content = transformSelection(grouped.group.items, new Set(grouped.group.items.flatMap((i) => (isShape(i) ? i.paths.map((p) => p.id) : [i.id]))), toSymbol)
   const id = newId()
-  const instance: Instance = { type: 'instance', id: newId(), symbolId: id, matrix: translation(box.x, box.y) }
+  const instance: Instance = { type: 'instance', id: newId(), symbolId: id, matrix: translation(o.x, o.y) }
   const library = { ...doc.library, [id]: { id, name, kind, timeline: { layers: [newLayer('Layer 1', 1, content)] } } }
   return { doc: setItems({ ...doc, library }, loc, [...grouped.items.slice(0, -1), instance]), instance }
 }

@@ -125,7 +125,7 @@ export function createMotionTween(doc: Doc, at: Loc): Doc {
   if (k.items.some((i) => i.type === 'shape' && i.paths.length)) {
     const all = new Set(k.items.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
     const n = Object.values(doc.library).filter((s) => /^Tween \d+$/.test(s.name)).length + 1
-    doc = convertToSymbol(doc, { ...at, frame: k.index, groups: [] }, all, `Tween ${n}`, 'graphic')?.doc ?? doc
+    doc = convertToSymbol(doc, { ...at, frame: k.index, groups: [] }, all, `Tween ${n}`, 'graphic', { x: 0.5, y: 0.5 })?.doc ?? doc
   }
   doc = updateLayer(doc, at, at.layer, (l) =>
     k.duration > 1 && k.index + k.duration === layerLength(l) ? insertKeyframe(l, k.index + k.duration - 1, false) : l,
