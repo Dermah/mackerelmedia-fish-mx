@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { bounds, contains, ovalCmds, pencilCmds, rectCmds, simplify, snapAngle, snapSquare, translate } from './geom'
-import { emptyDoc, getPaths, keyframeAt, parseDoc, setPaths, type Loc } from './model'
+import { emptyDoc, getPaths, keyframeAt, parseDoc, setPaths, type Cmd, type Loc } from './model'
 
 const loc: Loc = { scene: 0, layer: 0, frame: 0 }
 
@@ -117,6 +117,20 @@ test('bending a side bends the fill beside it; dragging a corner moves it everyw
   const [b2, f2] = bendSegment([bottom, fill], 'b', 1, { x: 5, y: 10 }, { x: 5, y: 14 })
   expect(b2.cmds[1][0]).toBe('Q')
   expect(f2.cmds.filter((c) => c[0] === 'Q').length).toBe(1) // matched the side running the other way
+  // a fill whose top edge is split in two and sits 0.1 below the line (a curved cut, an inset bucket fill)
+  const split = { id: 'g', cmds: [['M', 0, 0.1], ['L', 4, 0.1], ['L', 10, 0.1], ['L', 10, 10], ['L', 0, 10], ['Z']] as Cmd[] }
+  const [, g] = bendSegment([side, split], 's', 1, { x: 5, y: 0 }, { x: 5, y: -4 })
+  expect(g.cmds[1][0]).toBe('C')
+  expect(g.cmds[2].slice(-2)).toEqual([10, 0])
+  const { pointOn } = await import('./geom')
+  const mid = pointOn({ x: 4, y: -3.84 }, g.cmds[2], 1 / 6) // x = 5 on the bent edge: 4 at the top of the bend
+  expect(Math.round(mid.y)).toBe(-4)
+  // a fill edge running past both ends of the line (the line was split where the fill wasn't)
+  const short = { id: 't', cmds: lineCmds({ x: 2, y: 0 }, { x: 8, y: 0 }) }
+  const [, h] = bendSegment([short, fill], 't', 1, { x: 5, y: 0 }, { x: 5, y: -4 })
+  expect(h.cmds.slice(0, 4).map((c) => c[0])).toEqual(['M', 'C', 'Q', 'C'])
+  expect(h.cmds[2]).toEqual(['Q', 5, -8, 8, 0])
+  expect(h.cmds[3].slice(-2)).toEqual([10, 0])
   const [m1, m2] = moveVertex([side, fill], { x: 10, y: 0 }, 2, 3)
   expect(m1.cmds[1]).toEqual(['L', 12, 3])
   expect(m2.cmds[1]).toEqual(['L', 12, 3])

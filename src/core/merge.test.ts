@@ -76,3 +76,35 @@ test('a bucket fill between separate lines follows a dragged corner', () => {
   const moved = moveVertex([...tri, { id: 'f', cmds: area, fill: '#ff0000' }], { x: 50, y: 80 }, 0, 20)
   expect(bounds(moved.find((p) => p.id === 'f')!.cmds).h).toBeCloseTo(100, 3)
 })
+
+test('a fill joining a same-colour fill erases only the lines under the new fill', () => {
+  const oval = ovalCmds({ x: 60, y: -20 }, { x: 140, y: 40 })
+  const out = mergeAdd(rect(0, 0, 100, 100), [{ id: 'of', cmds: oval, fill: '#ff0000' }, { id: 'os', cmds: oval, stroke }])
+  expect(fills(out).length).toBe(1)
+  // the rectangle's outline survives outside the oval: left, bottom and parts of top and right
+  const outside = lines(out).filter((p) => bounds(p.cmds).x < 50 || bounds(p.cmds).y > 50)
+  expect(outside.length).toBeGreaterThan(0)
+  expect(lines(out).some((p) => bounds(p.cmds).y + bounds(p.cmds).h > 99)).toBe(true)
+})
+
+test('bending a curve carries the part of a fill edge that runs along it', async () => {
+  const { bendSegment, nearestCmd, pointOn } = await import('./geom')
+  const oval = ovalCmds({ x: 60, y: -20 }, { x: 140, y: 40 })
+  const out = mergeAdd(rect(0, 0, 100, 100), [{ id: 'of', cmds: oval, fill: '#ff0000' }, { id: 'os', cmds: oval, stroke }])
+  const arc = lines(out).find((p) => bounds(p.cmds).w > 70)!
+  const grab = { x: 66, y: -4 } // on the oval's upper-left arc, which the fill's edge follows only from the rectangle's top up
+  const i = nearestCmd(arc.cmds, grab)
+  const bent = bendSegment(out, arc.id, i, grab, { x: 56, y: -14 })
+  const f0 = fills(out)[0], f1 = fills(bent)[0]
+  expect(f1.cmds).not.toEqual(f0.cmds)
+  // the fill's edge now passes through where the line was dragged to
+  let from = { x: 0, y: 0 }, best = Infinity
+  for (const c of f1.cmds) {
+    if (c[0] !== 'M' && c[0] !== 'Z') for (let k = 0; k <= 50; k++) {
+      const q = pointOn(from, c, k / 50)
+      best = Math.min(best, Math.hypot(q.x - 56, q.y + 14))
+    }
+    if (c[0] !== 'Z') from = { x: c[c.length - 2] as number, y: c[c.length - 1] as number }
+  }
+  expect(best).toBeLessThan(0.5)
+})

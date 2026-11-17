@@ -214,6 +214,40 @@ export function moveVertex<P extends { cmds: Cmd[] }>(paths: P[], at: Point, dx:
   })
 }
 
+/** A drawing command starting at `from` as cubic control points (Z and L as straight cubics). */
+function cubic(from: Point, c: Cmd): Point[] {
+  const e = pointOn(from, c, 1)
+  if (c[0] === 'C') return [from, { x: c[1], y: c[2] }, { x: c[3], y: c[4] }, e]
+  const q = c[0] === 'Q' ? { x: c[1], y: c[2] } : { x: (from.x + e.x) / 2, y: (from.y + e.y) / 2 }
+  return [from, { x: from.x + (2 / 3) * (q.x - from.x), y: from.y + (2 / 3) * (q.y - from.y) }, { x: e.x + (2 / 3) * (q.x - e.x), y: e.y + (2 / 3) * (q.y - e.y) }, e]
+}
+/** The part of cubic P between parameters a and b (reversed if a > b), as a C command. */
+function subCubic(P: Point[], a: number, b: number): Cmd {
+  const lerp = (u: Point, v: Point, t: number) => ({ x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t })
+  const split = (Q: Point[], t: number) => { // de Casteljau: [first part, second part]
+    const [a1, b1, c1] = [lerp(Q[0], Q[1], t), lerp(Q[1], Q[2], t), lerp(Q[2], Q[3], t)]
+    const [a2, b2] = [lerp(a1, b1, t), lerp(b1, c1, t)], m = lerp(a2, b2, t)
+    return [[Q[0], a1, a2, m], [m, b2, c1, Q[3]]]
+  }
+  const [lo, hi] = a < b ? [a, b] : [b, a]
+  let Q = split(P, hi)[0]
+  if (hi > 0) Q = split(Q, lo / hi)[1]
+  if (a > b) Q = [Q[3], Q[2], Q[1], Q[0]]
+  return ['C', Q[1].x, Q[1].y, Q[2].x, Q[2].y, Q[3].x, Q[3].y]
+}
+/** The parameter of the point on command `c` (from `from`) nearest to `q`, and its distance. */
+function paramOn(from: Point, c: Cmd, q: Point): { t: number; d: number } {
+  const dist = (t: number) => {
+    const o = pointOn(from, c, t)
+    return Math.hypot(o.x - q.x, o.y - q.y)
+  }
+  let t = 0, d = Infinity
+  for (let k = 0; k <= 64; k++) if (dist(k / 64) < d) (d = dist(k / 64)), (t = k / 64)
+  for (let h = 1 / 128; h > 1e-5; h /= 2)
+    for (const u of [Math.max(0, t - h), Math.min(1, t + h)]) if (dist(u) < d) (d = dist(u)), (t = u)
+  return { t, d }
+}
+
 /**
  * Bends segment `i` of path `id` so it passes through `to` (it was grabbed at `from`), as dragging
  * a line with the Arrow tool does. Fills bordered by that segment get the same curve.
@@ -226,6 +260,12 @@ export function bendSegment<P extends { id: string; cmds: Cmd[] }>(paths: P[], i
     c[0] === 'C'
       ? ['C', c[1] + (to.x - from.x) * 4 / 3, c[2] + (to.y - from.y) * 4 / 3, c[3] + (to.x - from.x) * 4 / 3, c[4] + (to.y - from.y) * 4 / 3, c[5], c[6]]
       : ['Q', 2 * to.x - (p0.x + p2.x) / 2, 2 * to.y - (p0.y + p2.y) / 2, p2.x, p2.y]
+  // where on the old segment a point lies (its parameter), or -1 if it's off the segment
+  const onSeg = (q: Point) => {
+    const n = paramOn(p0, c, q)
+    return n.d < 0.3 ? n.t : -1
+  }
+  const piece = (a: number, b: number) => subCubic(cubic(p0, bent), a, b)
   const reversed = (b: Cmd, end: Point): Cmd => (b[0] === 'C' ? ['C', b[3], b[4], b[1], b[2], end.x, end.y] : ['Q', b[1] as number, b[2] as number, end.x, end.y])
   return paths.map((p) => {
     if (p === path) return { ...p, cmds: p.cmds.map((x, j) => (j === i ? bent : x)) }
@@ -240,13 +280,25 @@ export function bendSegment<P extends { id: string; cmds: Cmd[] }>(paths: P[], i
     }
     const st = starts(cmds)
     let hit = false
-    const out = cmds.map((x, j): Cmd => {
+    const out = cmds.flatMap((x, j): Cmd[] => {
       const s = st[j]
-      if (!s || x[0] === 'Z' || x[0] !== c[0] && !(x[0] === 'L' && c[0] === 'L')) return x
+      if (!s || x[0] === 'Z') return [x]
       const e = { x: x[x.length - 2] as number, y: x[x.length - 1] as number }
-      if (close(s, p0) && close(e, p2)) return (hit = true), bent
-      if (close(s, p2) && close(e, p0)) return (hit = true), reversed(bent, p0)
-      return x
+      if (close(s, p0) && close(e, p2)) return (hit = true), [bent]
+      if (close(s, p2) && close(e, p0)) return (hit = true), [reversed(bent, p0)]
+      // an edge lying along part of the segment (a fill split by a curved cut, or a bucket fill inset from its lines)
+      const ts = onSeg(s), te = onSeg(e)
+      if (ts >= 0 && te >= 0) {
+        for (let k = 1; k < 8; k++) if (onSeg(pointOn(s, x, k / 8)) < 0) return [x]
+        return (hit = true), [piece(ts, te)]
+      }
+      // an edge running past both ends of the segment (the line was split where the fill wasn't): bend its middle
+      const a = paramOn(s, x, p0), b = paramOn(s, x, p2), m = paramOn(s, x, pointOn(p0, c, 0.5))
+      const [lo, hi] = a.t < b.t ? [a.t, b.t] : [b.t, a.t]
+      if (a.d > 0.3 || b.d > 0.3 || m.d > 0.3 || m.t <= lo || m.t >= hi) return [x]
+      const X = cubic(s, x)
+      hit = true
+      return [...(lo > 1e-3 ? [subCubic(X, 0, lo)] : []), a.t < b.t ? bent : reversed(bent, p0), ...(hi < 1 - 1e-3 ? [subCubic(X, hi, 1)] : [])]
     })
     return hit ? { ...p, cmds: out } : p
   })

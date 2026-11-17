@@ -95,7 +95,9 @@ function splitAt(path: paper.Path, offsets: number[]): paper.Path[] {
 const asPath = (base: Path, item: Item, keepId: boolean): Path => ({ ...base, id: keepId ? base.id : newId(), cmds: toCmds(item) })
 
 function addFill(list: Path[], f: Path): Path[] {
-  let F = toPaper(f.cmds)
+  // what the new fill covers; joining a same-colour fill grows F but must not erase that fill's own outline
+  const N = toPaper(f.cmds)
+  let F = N
   const out: Path[] = []
   for (const p of list) {
     const P = toPaper(p.cmds)
@@ -103,14 +105,14 @@ function addFill(list: Path[], f: Path): Path[] {
       F = F.unite(P, { insert: false }) as Item // same colour joins up
       continue
     }
-    if (p.fill && touches(F, P)) {
+    if (p.fill && touches(N, P)) {
       // a new fill cuts away what it covers of other fills
-      out.push(...pieces(P.subtract(F, { insert: false }) as Item).map((q, i) => asPath(p, q, i === 0)))
+      out.push(...pieces(P.subtract(N, { insert: false }) as Item).map((q, i) => asPath(p, q, i === 0)))
       continue
     }
-    if (p.stroke && touches(F, P)) {
+    if (p.stroke && touches(N, P)) {
       // and erases the lines beneath it
-      out.push(...strands(P.subtract(F, { insert: false, trace: false }) as Item).map((q, i) => asPath(p, q, i === 0)))
+      out.push(...strands(P.subtract(N, { insert: false, trace: false }) as Item).map((q, i) => asPath(p, q, i === 0)))
       continue
     }
     out.push(p)
