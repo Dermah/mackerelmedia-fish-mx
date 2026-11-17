@@ -121,7 +121,8 @@ export const setTween = (doc: Doc, at: Loc, tween?: Tween): Doc =>
 export function createMotionTween(doc: Doc, at: Loc): Doc {
   const k = keyframeAt(layersOf(doc, at)[at.layer], at.frame)
   if (!k) return doc
-  if (k.items.some((i) => i.type === 'shape')) {
+  // Only real drawing counts: Convert to Symbol can leave an empty shape behind on the keyframe.
+  if (k.items.some((i) => i.type === 'shape' && i.paths.length)) {
     const all = new Set(k.items.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
     const n = Object.values(doc.library).filter((s) => /^Tween \d+$/.test(s.name)).length + 1
     doc = convertToSymbol(doc, { ...at, frame: k.index, groups: [] }, all, `Tween ${n}`, 'graphic')?.doc ?? doc

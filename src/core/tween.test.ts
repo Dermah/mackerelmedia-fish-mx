@@ -76,3 +76,14 @@ test('colour effects become transforms, compose, and fade along a tween', async 
   const mid = itemsAt(layer(d), layer(d).keyframes[0], 1)[0] as Instance
   expect(mid.effect?.kind === 'advanced' && mid.effect.ct[3]).toBeCloseTo(0.5)
 })
+
+test('Create Motion Tween leaves a keyframe that already holds a symbol alone, even with an empty shape beside it', () => {
+  let d = emptyDoc()
+  d = { ...d, library: { s: { id: 's', name: 'Boxular', kind: 'movieclip', timeline: { layers: [] } } } }
+  d = updateLayer(d, at, 0, (l) => insertFrame(l, 9))
+  d = setItems(d, at, [{ type: 'shape', id: 'e', paths: [] }, { type: 'instance', id: 'i', symbolId: 's', matrix: translation(0, 0) }])
+  d = updateLayer(d, at, 0, (l) => insertKeyframe(l, 9, false))
+  d = createMotionTween(d, at)
+  expect(Object.keys(d.library)).toEqual(['s'])
+  expect(tweenEnd(layer(d), layer(d).keyframes[0])).toBe(layer(d).keyframes[1])
+})
