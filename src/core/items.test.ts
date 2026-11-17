@@ -97,3 +97,22 @@ test('Convert to Symbol puts the registration point where asked', () => {
   expect(made.instance.matrix).toEqual(translation(30, 40))
   expect(itemBounds(made.doc, { ...made.instance, matrix: identity })).toEqual({ x: -20, y: -20, w: 40, h: 40 })
 })
+
+test('clipboard documents carry the symbols their items use, nested ones too, and parse back', async () => {
+  const { clipDoc, usedSymbols } = await import('./items')
+  const { emptyDoc, newLayer, parseDoc } = await import('./model')
+  const inner = { type: 'instance' as const, id: 'i2', symbolId: 'b', matrix: identity }
+  const d = {
+    ...emptyDoc(),
+    library: {
+      a: { id: 'a', name: 'A', kind: 'graphic' as const, timeline: { layers: [newLayer('L', 1, [inner])] } },
+      b: { id: 'b', name: 'B', kind: 'graphic' as const, timeline: { layers: [newLayer('L')] } },
+      c: { id: 'c', name: 'C', kind: 'graphic' as const, timeline: { layers: [newLayer('L')] } },
+    },
+  }
+  const items = [{ type: 'instance' as const, id: 'i1', symbolId: 'a', matrix: identity }]
+  expect(Object.keys(usedSymbols(d, items)).sort()).toEqual(['a', 'b'])
+  const back = parseDoc(JSON.stringify(clipDoc(d, items)))
+  expect(back.scenes[0].timeline.layers[0].keyframes[0].items).toEqual(items)
+  expect(Object.keys(back.library).sort()).toEqual(['a', 'b'])
+})

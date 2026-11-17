@@ -1,5 +1,5 @@
 import { drawTimeline } from '../core/render'
-import { wouldNest, arrange, breakApart, convertToSymbol, copyItems, copyTimeline, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
+import { wouldNest, arrange, breakApart, clipDoc, convertToSymbol, copyItems, copyTimeline, usedSymbols, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
 import { viewCentre } from './Stage'
 import { showContext, type Runs } from './MenuBar'
 import { addScene, removeScene } from '../core/scenes'
@@ -28,8 +28,25 @@ const clear = () => {
 const selectAll = () => (selection.value = new Set(baseItems.value.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : i.locked ? [] : [i.id]))))
 const deselect = () => (selection.value = new Set())
 
-// An in-app clipboard (Flash's stage clipboard didn't reach other programs either).
-let clip: { items: Item[]; box: Rect } | null = null
+// The stage clipboard. Copies also go to the system clipboard as a small Fish MX document (the items
+// and the symbols they use), so they can be pasted into another tab; pasting checks it like a file.
+let clip: { items: Item[]; box: Rect; library: Doc['library'] } | null = null
+const CLIP = '{"fishClip":1,'
+const clipText = () => clip && CLIP + JSON.stringify(clipDoc(committed.value, clip.items)).slice(1)
+/** Reads clipboard text written by clipText (from any document); false if it isn't one. */
+function takeClip(text: string) {
+  if (!text.startsWith(CLIP)) return false
+  try {
+    const d = parseDoc(text)
+    const items = d.scenes[0].timeline.layers[0].keyframes[0].items
+    const ids = new Set(items.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
+    const box = selectionBounds(d, items, ids)
+    if (box) clip = { items, box, library: d.library }
+    return !!box
+  } catch {
+    return false // not valid: ignore it
+  }
+}
 /** The selection as items of its own: selected raw paths in a shape, plus whole selected items. */
 const picked = () => {
   const sel = selection.value
@@ -38,16 +55,18 @@ const picked = () => {
 }
 const copy = () => {
   const box = selectionBounds(committed.value, baseItems.value, selection.value)
-  if (box) clip = { items: picked(), box }
+  if (box) clip = { items: picked(), box, library: committed.value.library }
 }
 const cut = () => (copy(), clear())
 /** Adds copies of `src` moved by (dx, dy) on top, and selects them. */
-const place = (src: Item[], dx: number, dy: number) => {
+const place = (src: Item[], dx: number, dy: number, library: Doc['library'] = {}) => {
   const fresh = copyItems(src)
   const ids = new Set(fresh.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
   const moved = transformSelection(fresh, ids, translation(dx, dy))
   const drawn = moved.flatMap((i) => (i.type === 'shape' ? i.paths : []))
-  let d = drawn.length ? setPaths(committed.value, loc.value, [...basePaths.value, ...drawn]) : committed.value
+  // symbols the pasted items use that this document lacks come along (ones it has stay as they are)
+  let d = { ...committed.value, library: { ...usedSymbols({ ...committed.value, library }, moved), ...committed.value.library } }
+  d = drawn.length ? setPaths(d, loc.value, [...basePaths.value, ...drawn]) : d
   d = setItems(d, loc.value, [...getItems(d, loc.value)!, ...moved.filter((i) => i.type !== 'shape')])
   commit(d)
   selection.value = ids
@@ -56,7 +75,37 @@ const place = (src: Item[], dx: number, dy: number) => {
 const paste = (inPlace: boolean) => () => {
   if (!clip) return
   const c = inPlace ? null : viewCentre()
-  place(clip.items, c ? c.x - clip.box.x - clip.box.w / 2 : 0, c ? c.y - clip.box.y - clip.box.h / 2 : 0)
+  place(clip.items, c ? c.x - clip.box.x - clip.box.w / 2 : 0, c ? c.y - clip.box.y - clip.box.h / 2 : 0, clip.library)
+}
+// Keyboard copy and paste go through the browser's copy/paste events, which reach the system
+// clipboard even over plain HTTP; the menu items ask the browser to raise those events.
+const stageKeys = (e: Event) => !testing.value && !(e.target as Element).closest?.('input, select, textarea')
+let pasteInPlace = false
+for (const type of ['copy', 'cut'] as const)
+  document.addEventListener(type, (e) => {
+    if (!stageKeys(e) || !selection.value.size) return
+    copy()
+    e.clipboardData?.setData('text/plain', clipText()!)
+    e.preventDefault()
+    if (type === 'cut') clear()
+  })
+document.addEventListener('paste', (e) => {
+  if (!stageKeys(e)) return
+  e.preventDefault()
+  takeClip(e.clipboardData?.getData('text/plain') ?? '') // otherwise the last copy made here
+  paste(pasteInPlace)()
+})
+const menuClip = (type: 'copy' | 'cut', fallback: () => void) => () => {
+  if (!document.execCommand(type)) fallback()
+}
+const menuPaste = (inPlace: boolean) => async () => {
+  // reading the clipboard needs a secure page (HTTPS or localhost); otherwise the last copy made here
+  try {
+    if (navigator.clipboard?.readText) takeClip(await navigator.clipboard.readText())
+  } catch {
+    // permission refused: use the last copy made here
+  }
+  paste(inPlace)()
 }
 // Frames: the selected block, or just the current frame.
 let frameClip: Layer[] | null = null
@@ -302,10 +351,10 @@ export const actions: Record<string, () => void> = {
   Undo: undo,
   Redo: redo,
   Clear: clear,
-  Cut: cut,
-  Copy: copy,
-  Paste: paste(false),
-  'Paste in Place': paste(true),
+  Cut: menuClip('cut', cut),
+  Copy: menuClip('copy', copy),
+  Paste: menuPaste(false),
+  'Paste in Place': menuPaste(true),
   Duplicate: duplicate,
   Smooth: reshapeSel((c, picked) => smoothCmds(c, neighbours(picked))),
   Straighten: reshapeSel((c) => straightenCmds(c)),
@@ -492,9 +541,7 @@ addEventListener('keydown', (e) => {
     : ctrl && e.altKey && k === 'a' ? actions['Select All Frames']
     : e.altKey && k === 'backspace' ? actions['Clear Frames']
     : ctrl && k === 'a' ? (e.shiftKey ? deselect : selectAll)
-    : ctrl && k === 'c' ? copy
-    : ctrl && k === 'x' ? cut
-    : ctrl && k === 'v' ? paste(e.shiftKey)
+    : ctrl && k === 'v' ? void (pasteInPlace = e.shiftKey) // the paste event that follows does it
     : ctrl && k === 'd' ? duplicate
     : k === 'delete' || k === 'backspace' ? clear
     : k === 'escape' ? () => (lasso.value ? (lasso.value = null) : deselect())

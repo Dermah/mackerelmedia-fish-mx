@@ -155,3 +155,23 @@ export function arrange(items: Item[], sel: Set<string>, how: ArrangeHow): Item[
   }
   return [...items.filter(isShape), ...out]
 }
+
+/** The symbols `items` use, directly or inside other symbols. */
+export function usedSymbols(doc: Doc, items: Item[]): Doc['library'] {
+  const out: Doc['library'] = {}
+  const visit = (list: Item[]) =>
+    eachInstance(list, (i) => {
+      const sym = doc.library[i.symbolId]
+      if (!sym || out[sym.id]) return
+      out[sym.id] = sym
+      for (const l of sym.timeline.layers) for (const k of l.keyframes) visit(k.items)
+    })
+  visit(items)
+  return out
+}
+/** Copied items as a small document of their own (plus the symbols they use), for the system clipboard. */
+export const clipDoc = (doc: Doc, items: Item[]): Doc => ({
+  ...doc,
+  library: usedSymbols(doc, items),
+  scenes: [{ name: 'Clipboard', timeline: { layers: [newLayer('Layer 1', 1, items)] } }],
+})
