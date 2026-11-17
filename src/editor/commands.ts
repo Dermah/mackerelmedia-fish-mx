@@ -14,6 +14,7 @@ import { askDocument, askLayer, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool, items, enterEdit, snapOn, textStyle, floatPaths,
+  lasso,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -437,7 +438,7 @@ addEventListener('keydown', (e) => {
     : ctrl && k === 'v' ? paste(e.shiftKey)
     : ctrl && k === 'd' ? duplicate
     : k === 'delete' || k === 'backspace' ? clear
-    : k === 'escape' ? deselect
+    : k === 'escape' ? () => (lasso.value ? (lasso.value = null) : deselect())
     : arrows[e.key] ? () => nudge(arrows[e.key][0] * (e.shiftKey ? 10 : 1), arrows[e.key][1] * (e.shiftKey ? 10 : 1))
     : null
   if (run) {

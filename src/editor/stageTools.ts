@@ -279,32 +279,54 @@ const eraser: StageTool = {
 }
 
 // Lasso: draw a loop; raw paths and items wholly inside it are selected (Shift adds).
+// Polygon mode: click corners (the last side follows the pointer); double-click or click the first corner to close.
+export const lassoPolygon = signal(false)
+let lassoShift = false, lassoLast = 0
+function lassoSelect(pts: Point[]) {
+  lasso.value = null
+  if (pts.length < 3) return void (lassoShift || (selection.value = new Set()))
+  const loop = new Path2D()
+  pts.forEach((p, i) => (i ? loop.lineTo(p.x, p.y) : loop.moveTo(p.x, p.y)))
+  loop.closePath()
+  const inside = (r: Rect) => [[0, 0], [1, 0], [0, 1], [1, 1]].every(([u, v]) => scratch.isPointInPath(loop, r.x + u * r.w, r.y + v * r.h))
+  const sel = new Set(lassoShift ? selection.value : [])
+  selectCut(pts.map((p, i) => [i ? 'L' : 'M', p.x, p.y] as Cmd).concat([['Z']]), sel)
+  for (const item of items.value) {
+    if (item.type !== 'shape') {
+      const b = itemBounds(doc.value, item)
+      if (b && inside(b)) sel.add(item.id)
+    }
+  }
+  selection.value = sel
+}
+/** Moves the polygon lasso's trailing corner to the pointer (mouse hover between clicks). */
+export const lassoHover = (pt: Point) => lassoPolygon.value && lasso.value && (lasso.value = [...lasso.value.slice(0, -1), pt])
 const lassoTool: StageTool = {
   down(e) {
     start = e
-    lasso.value = [e.pt]
-  },
-  move: (e) => lasso.value && (lasso.value = [...lasso.value, e.pt]),
-  up() {
-    const pts = lasso.value
-    lasso.value = null
-    if (!pts || pts.length < 3) return void (start.shift || (selection.value = new Set()))
-    const loop = new Path2D()
-    pts.forEach((p, i) => (i ? loop.lineTo(p.x, p.y) : loop.moveTo(p.x, p.y)))
-    loop.closePath()
-    const inside = (r: Rect) => [[0, 0], [1, 0], [0, 1], [1, 1]].every(([u, v]) => scratch.isPointInPath(loop, r.x + u * r.w, r.y + v * r.h))
-    const sel = new Set(start.shift ? selection.value : [])
-    selectCut(pts.map((p, i) => [i ? 'L' : 'M', p.x, p.y] as Cmd).concat([['Z']]), sel)
-    for (const item of items.value) {
-      if (item.type !== 'shape') {
-        const b = itemBounds(doc.value, item)
-        if (b && inside(b)) sel.add(item.id)
-      }
+    if (!lassoPolygon.value || !lasso.value) {
+      lassoShift = e.shift
+      lassoLast = performance.now()
+      return void (lasso.value = lassoPolygon.value ? [e.pt, e.pt] : [e.pt])
     }
-    selection.value = sel
+    const corners = lasso.value.slice(0, -1), now = performance.now()
+    const near = (q: Point) => Math.hypot(e.pt.x - q.x, e.pt.y - q.y) < touchReach()
+    const double = now - lassoLast < 400 && near(corners.at(-1)!)
+    lassoLast = now
+    if (double || (corners.length > 2 && near(corners[0]))) return lassoSelect(corners)
+    lasso.value = [...corners, e.pt, e.pt]
+  },
+  move: (e) => lasso.value && (lasso.value = lassoPolygon.value ? [...lasso.value.slice(0, -1), e.pt] : [...lasso.value, e.pt]),
+  up() {
+    if (!lassoPolygon.value && lasso.value) lassoSelect(lasso.value)
   },
   cancel: () => (lasso.value = null),
 }
+// Switching tools or modes drops a polygon in progress.
+effect(() => {
+  void [tool.value, lassoPolygon.value]
+  lasso.value = null
+})
 
 // Subselection: click a line or fill to show its points, drag a point to reshape it. Everything
 // with a point in the same place (the fill and lines meeting there) follows it.
