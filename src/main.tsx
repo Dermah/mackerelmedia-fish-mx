@@ -1,3 +1,5 @@
 import { render } from 'preact'
+import { App } from './editor/App'
+import './editor/chrome.css'
 
-render(<div>Mackerelmedia Fish MX</div>, document.getElementById('app')!)
+render(<App />, document.getElementById('app')!)

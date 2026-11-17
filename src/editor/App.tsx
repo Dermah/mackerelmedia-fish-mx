@@ -1,0 +1,93 @@
+import { signal } from '@preact/signals'
+import { Icon } from './icons'
+import { MenuBar } from './MenuBar'
+import { Panel } from './Panel'
+import { bottomPanels, sidePanels, type PanelDef } from './panels'
+import { isPhone } from './state'
+import { Timeline } from './Timeline'
+import { ToolsPanel } from './ToolsPanel'
+
+const Docked = ({ panels }: { panels: PanelDef[] }) => (
+  <>
+    {panels.map((p) => (
+      <Panel key={p.id} title={p.title} open={p.open}>
+        <p.body />
+      </Panel>
+    ))}
+  </>
+)
+
+// Phone: every docked panel becomes a tab along the bottom that opens as a drawer over the stage.
+const drawer = signal<string | null>(null)
+
+function Dock({ panels }: { panels: PanelDef[] }) {
+  const p = panels.find((p) => p.id === drawer.value)
+  return (
+    <div class="dock">
+      {p && (
+        <div class="drawer">
+          <Panel key={p.id} title={p.title} forceOpen onTitleClick={() => (drawer.value = null)}>
+            <p.body />
+          </Panel>
+        </div>
+      )}
+      <div class="tabs" role="tablist">
+        {panels.map((p) => (
+          <button
+            role="tab"
+            aria-selected={drawer.value === p.id}
+            class={'tab' + (drawer.value === p.id ? ' active' : '')}
+            onClick={() => (drawer.value = drawer.value === p.id ? null : p.id)}
+          >
+            {p.tab}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+const InfoBar = () => (
+  <div class="infobar">
+    <Icon name="scene" />
+    <span>Scene 1</span>
+    <span class="spacer" />
+    <button class="tl-btn" title="Edit Scene" aria-label="Edit Scene"><Icon name="scene" /></button>
+    <button class="tl-btn" title="Edit Symbols" aria-label="Edit Symbols"><Icon name="symbol" /></button>
+    <select class="field" aria-label="Zoom" disabled><option>100%</option></select>
+  </div>
+)
+
+export function App() {
+  const phone = isPhone.value
+  return (
+    <div class={'app' + (phone ? ' phone' : '')}>
+      <div class="titlebar">
+        <Icon name="fish" />
+        <span>Mackerelmedia Fish MX - [Untitled-1]</span>
+        <span class="spacer" />
+        <i class="wbtn">_</i>
+        <i class="wbtn">□</i>
+        <i class="wbtn">×</i>
+      </div>
+      <MenuBar />
+      <div class="main">
+        <ToolsPanel />
+        <div class="center">
+          <Timeline />
+          <InfoBar />
+          <div class="workarea">
+            <div class="stage" />
+          </div>
+          {!phone && <Docked panels={bottomPanels} />}
+        </div>
+        {!phone && (
+          <div class="right">
+            <Docked panels={sidePanels} />
+          </div>
+        )}
+      </div>
+      {phone && <Dock panels={[...bottomPanels].reverse().concat(sidePanels)} />}
+    </div>
+  )
+}
