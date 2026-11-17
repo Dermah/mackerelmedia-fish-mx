@@ -1,10 +1,11 @@
-import { arrange, breakApart, convertToSymbol, copyItems, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
+import { wouldNest, arrange, breakApart, convertToSymbol, copyItems, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
 import { viewCentre } from './Stage'
+import { showContext } from './MenuBar'
 import { neighbours, smoothCmds, straightenCmds } from '../core/geom'
 import { finishPen, penBusy } from './stageTools'
 import { publish, testing } from './TestMovie'
 import { rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
-import { emptyDoc, getItems, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
+import { emptyDoc, getItems, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
 import { addLayer, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askDocument, askSymbol } from './Dialog'
 import {
@@ -102,6 +103,36 @@ const reshapeSel = (fn: (cmds: Cmd[], picked: Cmd[][]) => Cmd[]) => () => {
   const sel = selection.value
   const picked = basePaths.value.filter((p) => sel.has(p.id)).map((p) => p.cmds)
   if (picked.length) edit(mapSelection(baseItems.value, sel, (p) => ({ ...p, cmds: fn(p.cmds, picked) }), (i) => i))
+}
+
+// Symbols: Duplicate Symbol copies one (and swaps a selected instance over to the copy, as Flash did);
+// Swap Symbol points the selected instance at another symbol, keeping its position and effects.
+const selectedInstance = () => {
+  const i = editable()
+  return i?.type === 'instance' ? i : null
+}
+const retarget = (d: Doc, instId: string, symbolId: string) =>
+  setItems(d, loc.value, mapSelection(getItems(d, loc.value)!, new Set([instId]), (p) => p, (i) => ({ ...i, symbolId }) as Item))
+export function duplicateSymbol(symId = selectedInstance()?.symbolId) {
+  const sym = symId && committed.value.library[symId]
+  if (!sym) return
+  const inst = selectedInstance()?.symbolId === symId ? selectedInstance() : null
+  askSymbol('Duplicate Symbol', sym.name + ' copy', (name, kind) => {
+    const id = newId()
+    const timeline = { layers: sym.timeline.layers.map((l) => ({ ...l, keyframes: l.keyframes.map((k) => ({ ...k, items: copyItems(k.items) })) })) }
+    const d = { ...committed.value, library: { ...committed.value.library, [id]: { id, name, kind, timeline } } }
+    commit(inst ? retarget(d, inst.id, id) : d)
+  })
+}
+export function swapSymbol(e?: MouseEvent) {
+  const inst = selectedInstance()
+  if (!inst) return
+  const d = committed.value
+  const syms = Object.values(d.library).filter((s) => !wouldNest(d, s.id, loc.value.symbol)).sort((a, b) => a.name.localeCompare(b.name))
+  // numbered so symbols with the same name stay distinct; the current one is ticked
+  const names = syms.map((s, i) => `${s.id === inst.symbolId ? '✓ ' : ''}${i + 1}. ${s.name}`)
+  const at = e ?? ({ clientX: innerWidth / 2, clientY: innerHeight / 3, preventDefault() {} } as MouseEvent)
+  showContext(at, names, Object.fromEntries(names.map((n, i) => [n, () => commit(retarget(committed.value, inst.id, syms[i].id))])))
 }
 
 const duplicate = () => selection.value.size && place(picked(), 10, 10)
@@ -224,6 +255,8 @@ export const actions: Record<string, () => void> = {
   'Edit in Place': () => { const i = editable(); if (i) enterEdit(i) },
   'Edit All': () => exitEdit(parents.value.length),
   'Document...': askDocument,
+  'Duplicate Symbol...': () => duplicateSymbol(),
+  'Swap Symbol...': () => swapSymbol(),
   'Zoom In': zoomBy(2),
   'Zoom Out': zoomBy(0.5),
   ...magnify,

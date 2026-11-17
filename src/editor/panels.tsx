@@ -1,3 +1,4 @@
+import { showContext } from './MenuBar'
 import { askDocument } from './Dialog'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -5,7 +6,7 @@ import { itemBounds, selectionBounds, symbolUses, wouldNest } from '../core/item
 import { identity, translation } from '../core/matrix'
 import { newId } from '../core/model'
 import { drawTimeline } from '../core/render'
-import { actions } from './commands'
+import { actions, duplicateSymbol, swapSymbol } from './commands'
 import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
 import { Icon } from './icons'
@@ -159,7 +160,10 @@ function Properties() {
     <div class="props">
       <div class="props-item">
         <Icon name={box ? 'symbol' : 'pencil'} />
-        <div><b>{title}</b><br />{sym ? `Instance of: ${sym.name}` : box ? '' : 'Tool'}</div>
+        <div>
+          <b>{title}</b><br />{sym ? `Instance of: ${sym.name}` : box ? '' : 'Tool'}
+          {sym && <><br /><button class="btn" style="padding:0 6px;margin-top:2px" onClick={(e) => swapSymbol(e)}>Swap...</button></>}
+        </div>
       </div>
       <div class="props-fields shape">
         {showStroke && <ColorButton which="stroke" icon="pencil" />}
@@ -266,7 +270,8 @@ function Library() {
     }, { signal: done.signal })
     addEventListener('pointercancel', () => done.abort(), { signal: done.signal })
   }
-  const remove = () => {
+  const remove = (id = pickedId) => {
+    const picked = id ? d.library[id] : null
     if (!picked) return
     if (symbolUses(d, picked.id) || loc.value.symbol === picked.id || parents.value.some((p) => p.symbol === picked.id))
       return alert(`"${picked.name}" is in use. Delete its instances first.`)
@@ -285,6 +290,7 @@ function Library() {
             class={s.id === pickedId ? 'selected' : ''}
             onPointerDown={() => startDrag(s.id)}
             onDblClick={() => editSymbol(s.id)}
+            onContextMenu={(e) => (setPicked(s.id), showContext(e, ['Edit', 'Duplicate...', 'Delete'], { Edit: () => editSymbol(s.id), 'Duplicate...': () => duplicateSymbol(s.id), Delete: () => remove(s.id) }))}
           >
             <Icon name="symbol" />
             <span class="tl-name">{s.name}</span>
@@ -295,7 +301,7 @@ function Library() {
       <div class="tl-foot">
         <button class="tl-btn" title="New Symbol" aria-label="New Symbol" onClick={actions['New Symbol...']}><Icon name="newLayer" /></button>
         <span class="spacer" />
-        <button class="tl-btn" title="Delete" aria-label="Delete Symbol" disabled={!picked} onClick={remove}><Icon name="trash" /></button>
+        <button class="tl-btn" title="Delete" aria-label="Delete Symbol" disabled={!picked} onClick={() => remove()}><Icon name="trash" /></button>
       </div>
     </div>
   )

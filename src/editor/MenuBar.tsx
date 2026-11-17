@@ -3,25 +3,26 @@ import { actions, checks } from './commands'
 import { menus, submenus } from './menus'
 
 const open = signal<number | null>(null)
-const context = signal<{ x: number; y: number; items: string[] } | null>(null)
+type Runs = Record<string, () => void>
+const context = signal<{ x: number; y: number; items: string[]; runs?: Runs } | null>(null)
 const closeAll = () => ((open.value = null), (context.value = null))
 addEventListener('pointerdown', closeAll)
 addEventListener('keydown', (e) => e.key === 'Escape' && closeAll())
 
-/** Right-click (or long-press) menu built from the same commands as the menu bar. */
-export function showContext(e: MouseEvent, items: string[]) {
+/** Right-click (or long-press) menu built from the same commands as the menu bar, plus any `runs` of its own. */
+export function showContext(e: MouseEvent, items: string[], runs?: Runs) {
   e.preventDefault()
-  context.value = { x: e.clientX, y: e.clientY, items }
+  context.value = { x: e.clientX, y: e.clientY, items, runs }
 }
 
-function MenuItems({ items }: { items: readonly string[] }) {
+function MenuItems({ items, runs }: { items: readonly string[]; runs?: Runs }) {
   return (
     <>
       {items.map((item) => {
         if (item === '-') return <div class="menu-sep" />
         const sub = item.endsWith('>')
         const [label, key] = (sub ? item.slice(0, -1) : item).split('\t')
-        const run = !sub && actions[label]
+        const run = !sub && (runs?.[label] ?? actions[label])
         const kids = sub && submenus[label]
         if (kids)
           return (
@@ -78,7 +79,7 @@ export function ContextMenu() {
   const top = Math.max(2, Math.min(c.y, innerHeight - c.items.length * 24 - 10))
   return (
     <div class="menu context" role="menu" style={`left:${left}px;top:${top}px`} onPointerDown={(e) => e.stopPropagation()}>
-      <MenuItems items={c.items} />
+      <MenuItems items={c.items} runs={c.runs} />
     </div>
   )
 }

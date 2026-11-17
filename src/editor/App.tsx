@@ -1,12 +1,12 @@
 import { ColorPopup } from './ColorButton'
 import { Icon } from './icons'
-import { ContextMenu, MenuBar } from './MenuBar'
+import { ContextMenu, MenuBar, showContext } from './MenuBar'
 import { Panel } from './Panel'
 import { bottomPanels, sidePanels, type PanelDef } from './panels'
 import { Stage } from './Stage'
 import { DocumentDialog, SymbolDialog } from './Dialog'
 import { TestMovie } from './TestMovie'
-import { doc, drawer, exitEdit, hidePanels, isPhone, loc, parents, showFrame, showTimeline, view } from './state'
+import { doc, drawer, editSymbol, exitEdit, hidePanels, isPhone, loc, parents, showFrame, showTimeline, view } from './state'
 import { Timeline } from './Timeline'
 import { ToolsPanel } from './ToolsPanel'
 
@@ -51,6 +51,18 @@ function Dock({ panels }: { panels: PanelDef[] }) {
 
 const zooms = [25, 50, 100, 200, 400, 800]
 
+// The info bar's Edit Scene and Edit Symbols buttons: pop-up lists to jump straight to one.
+// Labels are numbered so two scenes or symbols with the same name stay distinct.
+const pickScene = (e: MouseEvent) => {
+  const names = doc.value.scenes.map((s, i) => `${i + 1}. ${s.name}`)
+  showContext(e, names, Object.fromEntries(names.map((n, i) => [n, () => (exitEdit(parents.value.length), (loc.value = { scene: i, layer: 0, frame: 0 }))])))
+}
+const pickSymbol = (e: MouseEvent) => {
+  const syms = Object.values(doc.value.library).sort((a, b) => a.name.localeCompare(b.name))
+  const names = syms.map((s, i) => `${i + 1}. ${s.name}`)
+  showContext(e, names, Object.fromEntries(names.map((n, i) => [n, () => editSymbol(syms[i].id)])))
+}
+
 function InfoBar() {
   const pct = Math.round(view.value.zoom * 100)
   const trail = [...parents.value, loc.value]
@@ -71,8 +83,8 @@ function InfoBar() {
         </button>
       ))}
       <span class="spacer" />
-      <button class="tl-btn" title="Edit Scene" aria-label="Edit Scene"><Icon name="scene" /></button>
-      <button class="tl-btn" title="Edit Symbols" aria-label="Edit Symbols"><Icon name="symbol" /></button>
+      <button class="tl-btn" title="Edit Scene" aria-label="Edit Scene" onClick={pickScene}><Icon name="scene" /></button>
+      <button class="tl-btn" title="Edit Symbols" aria-label="Edit Symbols" onClick={pickSymbol} disabled={!Object.keys(doc.value.library).length}><Icon name="symbol" /></button>
       <select class="field" aria-label="Zoom" value="now" onChange={(e) => pick(e.currentTarget.value)}>
         <option value="now" hidden>{pct}%</option>
         <option value="frame">Show Frame</option>
