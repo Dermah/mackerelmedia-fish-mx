@@ -1,0 +1,61 @@
+import { expect, test } from 'vitest'
+import { bounds, contains, ovalCmds, pencilCmds, rectCmds, simplify, snapAngle, snapSquare, translate } from './geom'
+import { emptyDoc, getPaths, keyframeAt, setPaths, type Loc } from './model'
+
+const loc: Loc = { scene: 0, layer: 0, frame: 0 }
+
+test('setPaths is immutable and creates the shape on first draw', () => {
+  const a = emptyDoc()
+  const b = setPaths(a, loc, [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 10, y: 10 }), fill: '#f00' }])
+  expect(getPaths(a, loc)).toEqual([])
+  expect(getPaths(b, loc).map((p) => p.id)).toEqual(['p'])
+  const c = setPaths(b, loc, [])
+  expect(c.scenes[0].timeline.layers[0].keyframes[0].items).toHaveLength(1) // shape reused, not duplicated
+  expect(getPaths(b, loc)).toHaveLength(1)
+})
+
+test('setPaths off the end of the timeline changes nothing', () => {
+  const a = emptyDoc()
+  expect(setPaths(a, { ...loc, frame: 5 }, [])).toBe(a)
+})
+
+test('keyframeAt finds the span covering a frame', () => {
+  const layer = { ...emptyDoc().scenes[0].timeline.layers[0] }
+  layer.keyframes = [{ index: 0, duration: 3, items: [] }, { index: 3, duration: 2, items: [] }]
+  expect(keyframeAt(layer, 2)?.index).toBe(0)
+  expect(keyframeAt(layer, 4)?.index).toBe(3)
+  expect(keyframeAt(layer, 5)).toBeUndefined()
+})
+
+test('translate and bounds', () => {
+  const r = rectCmds({ x: 1, y: 2 }, { x: 11, y: 22 })
+  expect(bounds(r)).toEqual({ x: 1, y: 2, w: 10, h: 20 })
+  expect(bounds(translate(r, 5, -2))).toEqual({ x: 6, y: 0, w: 10, h: 20 })
+  expect(translate(r, 5, 5).at(-1)).toEqual(['Z'])
+  expect(bounds(ovalCmds({ x: 0, y: 0 }, { x: 40, y: 20 }))).toEqual({ x: 0, y: 0, w: 40, h: 20 })
+})
+
+test('contains', () => {
+  expect(contains({ x: 0, y: 0, w: 10, h: 10 }, { x: 2, y: 2, w: 8, h: 8 })).toBe(true)
+  expect(contains({ x: 0, y: 0, w: 10, h: 10 }, { x: 2, y: 2, w: 9, h: 8 })).toBe(false)
+})
+
+test('simplify drops near-collinear points and keeps corners', () => {
+  const line = Array.from({ length: 20 }, (_, i) => ({ x: i, y: i % 2 ? 0.1 : 0 }))
+  expect(simplify(line, 0.5)).toEqual([line[0], line[19]])
+  const corner = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }, { x: 10, y: 10 }]
+  expect(simplify(corner, 0.5)).toEqual([corner[0], corner[2], corner[4]])
+})
+
+test('pencil stroke starts and ends where the pointer did', () => {
+  const cmds = pencilCmds([{ x: 0, y: 0 }, { x: 5, y: 9 }, { x: 10, y: 0 }, { x: 20, y: 3 }], 0.5)
+  expect(cmds[0]).toEqual(['M', 0, 0])
+  expect(cmds.at(-1)).toEqual(['L', 20, 3])
+  expect(pencilCmds([{ x: 1, y: 1 }], 1)).toEqual([['M', 1, 1], ['L', 1, 1]]) // a tap makes a dot
+})
+
+test('shift constraints', () => {
+  const p = snapAngle({ x: 0, y: 0 }, { x: 10, y: 1 })
+  expect(p.y).toBeCloseTo(0)
+  expect(snapSquare({ x: 0, y: 0 }, { x: 10, y: -4 })).toEqual({ x: 10, y: -10 })
+})
