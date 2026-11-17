@@ -8,7 +8,7 @@ import { drawItems, drawTimeline } from '../core/render'
 import { canEdit, frameFocus, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { fontCss } from '../core/text'
 import { scaleOf } from '../core/matrix'
-import { drawOverlay, finishText, pickLayer, selectAt, tools, transformCursor, type ToolEvent } from './stageTools'
+import { drawOverlay, finishText, pickLayer, selectAt, tools, transformCursor, arrowCursor, type ToolEvent } from './stageTools'
 
 // Diagnostic readout for problems that only show on a real device: open the app with ?debug.
 const hud = location.search.includes('debug')
@@ -191,7 +191,8 @@ export function Stage() {
   }
   const move = (e: PointerEvent) => {
     stats.events++
-    if (!pointers.size && tool.value === 'freeTransform' && e.pointerType === 'mouse') setHover(transformCursor(toEvent(e).pt))
+    if (!pointers.size && e.pointerType === 'mouse' && (tool.value === 'freeTransform' || tool.value === 'arrow'))
+      setHover((tool.value === 'arrow' ? arrowCursor : transformCursor)(toEvent(e).pt))
     if (!pointers.has(e.pointerId)) return
     const ev = toEvent(e)
     pointers.set(e.pointerId, ev.screen)
@@ -220,7 +221,7 @@ export function Stage() {
     else view.value = { ...view.value, x: view.value.x - e.deltaX, y: view.value.y - e.deltaY }
   }
 
-  const cursor = tool.value === 'freeTransform' ? hover : ({ hand: 'grab', zoom: 'zoom-in', arrow: 'default' }[tool.value] ?? 'crosshair')
+  const cursor = tool.value === 'freeTransform' || tool.value === 'arrow' ? hover : ({ hand: 'grab', zoom: 'zoom-in' }[tool.value] ?? 'crosshair')
   // Long-press on touch fires this mid-gesture: drop whatever the press started. A mouse right-click selects first.
   const contextMenu = (e: MouseEvent) => {
     const touch = pointers.size > 0

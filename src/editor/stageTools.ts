@@ -541,6 +541,25 @@ export function transformCursor(pt: Point) {
   return (box && transformFor(box, pt)?.cursor) ?? 'default'
 }
 
+// Flash's Arrow cursors: the pointer with a small badge saying what a drag will do.
+const arrowWith = (badge: string) =>
+  `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M1 1v15l4-4 3 6 2-1-3-6h5z" fill="#000" stroke="#fff"/><g fill="none" stroke="#000" stroke-width="1.5">${badge}</g></svg>`)}") 1 1, default`
+const bendCursor = arrowWith('<path d="M13 22Q17 14 23 18"/>')
+const cornerCursor = arrowWith('<path d="M14 14v8h8"/>')
+const moveCursor = arrowWith('<path d="M18 13v10M13 18h10"/>')
+
+/** Cursor for the Arrow hovering at `pt`: the same choices `arrow.down` makes. */
+export function arrowCursor(pt: Point) {
+  const h = hit(pt)
+  if (!h) return 'default'
+  if ('cmds' in h && h.stroke && !selection.value.has(h.id)) {
+    const reach = touchReach() * 1.5
+    const pts = anchorPoints(h.cmds)
+    return [pts[0], pts.at(-1)!].some((a) => Math.hypot(a.p.x - pt.x, a.p.y - pt.y) < reach) ? cornerCursor : bendCursor
+  }
+  return moveCursor
+}
+
 /** Right-click selects what is under the pointer first, as Flash does, unless it is already selected. */
 export function selectAt(pt: Point) {
   pickLayer(pt)
