@@ -1,10 +1,11 @@
 import { effect } from '@preact/signals'
-import { anchorPoints, bounds, brushCmds, contains, lineCmds, moveAnchor, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
+import { anchorPoints, bendSegment, bounds, brushCmds, contains, lineCmds, moveVertex, nearestCmd, rectCmds as boxCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
 import { itemBounds, selectionBounds, transformSelection } from '../core/items'
 import { apply, invert, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
 import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect, type Text } from '../core/model'
 import { textSize } from '../core/text'
 import { fillFor, isGradient, type Gradient } from '../core/fill'
+import { connected, cutOut, eraseArea, mergeAdd, regionAt } from '../core/merge'
 import { path2d } from '../core/render'
 import {
   baseItems, basePaths, brushSize, coarse, eraserSize, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
@@ -37,20 +38,20 @@ const zoom: StageTool = { up: (e) => zoomAt(e.alt ? 0.5 : 2, e.screen) }
 
 /** Drag-out tools. A filled shape makes two paths, fill and outline, that select separately. */
 function dragTool(make: (a: Point, b: Point) => Cmd[], snap: (a: Point, b: Point) => Point, filled: boolean): StageTool {
-  const preview = (e: ToolEvent) => {
+  const shape = (e: ToolEvent) => {
     const cmds = make(start.pt, e.shift ? snap(start.pt, e.pt) : e.pt)
     const made: Path[] = []
     if (filled && fillColor.value) made.push({ id: newId(), cmds, fill: fillFor(fillColor.value, cmds) })
     if (stroke()) made.push({ id: newId(), cmds, stroke: stroke() })
-    editPaths([...basePaths.value, ...made])
+    return made
   }
+  const preview = (e: ToolEvent) => editPaths([...basePaths.value, ...shape(e)])
   return {
     down: (e) => (start = e),
     move: preview,
     up(e) {
       if (!dragged(e)) return revert()
-      preview(e)
-      commit(doc.value)
+      editPaths(mergeAdd(basePaths.value, shape(e)), true)
     },
   }
 }
@@ -64,7 +65,7 @@ const pencil: StageTool = {
   },
   up() {
     if (!stroke()) return
-    editPaths([...basePaths.value, { id: newId(), cmds: pencilCmds(pts, 1.5 / pxScale()), stroke: stroke() }], true)
+    editPaths(mergeAdd(basePaths.value, [{ id: newId(), cmds: pencilCmds(pts, 1.5 / pxScale()), stroke: stroke() }]), true)
   },
 }
 
@@ -84,7 +85,7 @@ const brush: StageTool = {
   up() {
     if (fillColor.value) {
       const cmds = brushCmds(pts, brushSize.value / pxScale(), 1.5 / pxScale())
-      editPaths([...basePaths.value, { id: newId(), cmds, fill: fillFor(fillColor.value, cmds) }], true)
+      editPaths(mergeAdd(basePaths.value, [{ id: newId(), cmds, fill: fillFor(fillColor.value, cmds) }]), true)
     }
   },
 }
@@ -117,7 +118,7 @@ export function finishPen(close = false) {
   const made: Path[] = []
   if (close && fillColor.value) made.push({ id: newId(), cmds, fill: fillFor(fillColor.value, cmds) })
   if (stroke()) made.push({ id: newId(), cmds, stroke: stroke() })
-  made.length ? editPaths([...basePaths.value, ...made], true) : revert()
+  made.length ? editPaths(mergeAdd(basePaths.value, made), true) : revert()
 }
 export const penBusy = () => anchors.length > 0
 const pen: StageTool = {
@@ -203,8 +204,6 @@ function hitPart(pt: Point): { path: Path; part: 'stroke' | 'fill' } | null {
   }
   return null
 }
-const sameShape = (a: Path, b: Path) => a.cmds === b.cmds || JSON.stringify(a.cmds) === JSON.stringify(b.cmds)
-const closed = (p: Path) => p.cmds.at(-1)?.[0] === 'Z'
 
 // Eyedropper: picks up a fill or line colour and switches to the tool that applies it, as in Flash.
 const dropper: StageTool = {
@@ -222,8 +221,7 @@ const dropper: StageTool = {
   },
 }
 
-// Paint Bucket: recolours a fill, or fills a closed outline that has none.
-// shortcut: only a single closed outline can be filled; areas enclosed by several lines need merge drawing (v0.6).
+// Paint Bucket: recolours a fill, or fills the area that lines enclose around the click.
 const paintBucket: StageTool = {
   down(e) {
     const color = fillColor.value
@@ -231,11 +229,9 @@ const paintBucket: StageTool = {
     const h = hitPart(e.pt)
     const list = basePaths.value
     if (h?.part === 'fill') return editPaths(list.map((p) => (p.id === h.path.id ? { ...p, fill: fillFor(color, p.cmds) } : p)), true)
-    const reach = touchReach()
-    const ring = [...list].reverse().find((p) => p.stroke && closed(p) && scratch.isPointInPath(path2d(p.cmds), e.pt.x, e.pt.y, 'evenodd') && !hitPath(p, e.pt, reach))
-    if (!ring || list.some((p) => p.fill && sameShape(p, ring))) return
-    const at = list.indexOf(ring) // fills sit beneath their outline
-    editPaths([...list.slice(0, at), { id: newId(), cmds: ring.cmds, fill: fillFor(color, ring.cmds) }, ...list.slice(at)], true)
+    if (h) return
+    const area = regionAt(list, e.pt)
+    if (area) editPaths(mergeAdd(list, [{ id: newId(), cmds: area, fill: fillFor(color, area) }]), true)
   },
 }
 
@@ -247,26 +243,37 @@ const inkBottle: StageTool = {
     if (!s || !h) return
     const list = basePaths.value
     if (h.part === 'stroke') return editPaths(list.map((p) => (p.id === h.path.id ? { ...p, stroke: s } : p)), true)
-    const outline = list.find((p) => p.stroke && sameShape(p, h.path))
-    if (outline) return editPaths(list.map((p) => (p === outline ? { ...p, stroke: s } : p)), true)
-    const at = list.indexOf(list.find((p) => p.id === h.path.id)!) + 1
-    editPaths([...list.slice(0, at), { id: newId(), cmds: h.path.cmds, stroke: s }, ...list.slice(at)], true)
+    // a fill's existing outline is recoloured; a fill without one gets one
+    const border = connected(list, h.path.id)
+    border.delete(h.path.id)
+    if (border.size) return editPaths(list.map((p) => (border.has(p.id) ? { ...p, stroke: s } : p)), true)
+    editPaths(mergeAdd(list, [{ id: newId(), cmds: h.path.cmds, stroke: s }]), true)
   },
 }
 
-// Eraser: rubs out the raw lines and fills it passes over.
-// shortcut: removes whole fills and lines rather than cutting into them; real erasing needs merge drawing (v0.6).
-const eraseReach = () => eraserSize.value / pxScale()
+// Eraser: rubs out the parts of raw lines and fills it passes over. The cut is worked out at most
+// once per frame, from the whole trail, so fast drags on a phone don't queue up geometry work.
+let rubbed: Point[] = []
+let rubbing = 0
+const rub = () => {
+  rubbing = 0
+  editPaths(eraseArea(basePaths.value, brushCmds(rubbed, eraserSize.value / pxScale(), 1 / pxScale())))
+}
 const eraser: StageTool = {
   down(e) {
-    start = e
-    eraser.move!(e)
+    rubbed = [e.pt]
+    rubbing ||= requestAnimationFrame(rub)
   },
   move(e) {
-    const left = paths.value.filter((p) => !hitPath(p, e.pt, eraseReach()))
-    if (left.length !== paths.value.length) editPaths(left)
+    rubbed.push(e.pt)
+    rubbing ||= requestAnimationFrame(rub)
   },
-  up: () => (doc.value !== committed.value ? commit(doc.value) : undefined),
+  up() {
+    cancelAnimationFrame(rubbing)
+    rub()
+    if (doc.value !== committed.value) commit(doc.value)
+  },
+  cancel: () => (cancelAnimationFrame(rubbing), (rubbing = 0)),
 }
 
 // Lasso: draw a loop; raw paths and items wholly inside it are selected (Shift adds).
@@ -285,9 +292,9 @@ const lassoTool: StageTool = {
     loop.closePath()
     const inside = (r: Rect) => [[0, 0], [1, 0], [0, 1], [1, 1]].every(([u, v]) => scratch.isPointInPath(loop, r.x + u * r.w, r.y + v * r.h))
     const sel = new Set(start.shift ? selection.value : [])
+    selectCut(pts.map((p, i) => [i ? 'L' : 'M', p.x, p.y] as Cmd).concat([['Z']]), sel)
     for (const item of items.value) {
-      if (item.type === 'shape') item.paths.forEach((p) => inside(bounds(p.cmds)) && sel.add(p.id))
-      else {
+      if (item.type !== 'shape') {
         const b = itemBounds(doc.value, item)
         if (b && inside(b)) sel.add(item.id)
       }
@@ -297,9 +304,9 @@ const lassoTool: StageTool = {
   cancel: () => (lasso.value = null),
 }
 
-// Subselection: click a line or fill to show its points, drag a point to reshape it. A fill and its
-// outline share their geometry, so both follow the point.
-let grabbed: { cmds: Cmd[]; i: number } | null = null
+// Subselection: click a line or fill to show its points, drag a point to reshape it. Everything
+// with a point in the same place (the fill and lines meeting there) follows it.
+let grabbed: Point | null = null
 const subselect: StageTool = {
   down(e) {
     start = e
@@ -308,15 +315,13 @@ const subselect: StageTool = {
     for (const p of paths.value)
       if (selection.value.has(p.id))
         for (const a of anchorPoints(p.cmds))
-          if (Math.hypot(e.pt.x - a.p.x, e.pt.y - a.p.y) < reach) return void (grabbed = { cmds: p.cmds, i: a.i })
+          if (Math.hypot(e.pt.x - a.p.x, e.pt.y - a.p.y) < reach) return void (grabbed = a.p)
     const h = hitPart(e.pt)
     selection.value = new Set(h ? [h.path.id] : [])
   },
   move(e) {
     if (!grabbed || !dragged(e)) return
-    const { cmds, i } = grabbed
-    const next = moveAnchor(cmds, i, e.pt.x - start.pt.x, e.pt.y - start.pt.y)
-    editPaths(basePaths.value.map((p) => (sameShape(p, { ...p, cmds }) ? { ...p, cmds: next } : p)))
+    editPaths(moveVertex(basePaths.value, grabbed, e.pt.x - start.pt.x, e.pt.y - start.pt.y))
   },
   up(e) {
     if (grabbed && dragged(e)) commit(doc.value)
@@ -393,8 +398,23 @@ const fillTransform: StageTool = {
   cancel: () => void (gripping = null),
 }
 
-let mode: 'move' | 'marquee' | null = null
+let mode: 'move' | 'marquee' | 'reshape' | null = null
+// Arrow tool on an unselected line: drag its end to move the corner, or its middle to bend it.
+let reshape: { at: Point } | { id: string; i: number } | null = null
 let lastClick = { id: '', t: 0 }
+
+/** Selects the raw drawing inside `cmds`, cutting shapes that straddle it, as Flash's marquee and lasso do. */
+function selectCut(cmds: Cmd[], sel: Set<string>) {
+  const { paths: next, inside } = cutOut(basePaths.value, cmds)
+  if (next !== basePaths.value && next.some((p, i) => p !== basePaths.value[i]) || next.length !== basePaths.value.length) editPaths(next, true)
+  inside.forEach((id) => sel.add(id))
+}
+/** Drops a dragged selection: raw drawing merges with what it lands on. */
+function dropMoved(off: Point) {
+  const sel = selection.value
+  const moved = transformSelection(baseItems.value, sel, translation(off.x, off.y))
+  editItems(moved.map((i) => (i.type === 'shape' && i.paths.some((p) => sel.has(p.id)) ? { ...i, paths: mergeAdd(i.paths.filter((p) => !sel.has(p.id)), i.paths.filter((p) => sel.has(p.id))) } : i)), true)
+}
 
 const arrow: StageTool = {
   down(e) {
@@ -410,30 +430,41 @@ const arrow: StageTool = {
       return
     }
     if (double && 'type' in h) return h.type === 'text' ? editText(h) : enterEdit(h) // double-click a group or symbol: edit it in place
+    if (!double && !e.shift && 'cmds' in h && h.stroke && !selection.value.has(h.id)) {
+      const reach = touchReach() * 1.5
+      const pts = anchorPoints(h.cmds)
+      const end = [pts[0], pts.at(-1)!].find((a) => Math.hypot(a.p.x - e.pt.x, a.p.y - e.pt.y) < reach)
+      reshape = end ? { at: end.p } : { id: h.id, i: nearestCmd(h.cmds, e.pt) }
+      mode = 'reshape'
+      return
+    }
     let sel = new Set(selection.value)
     if (e.shift) sel.has(h.id) ? sel.delete(h.id) : sel.add(h.id)
     else if (!sel.has(h.id)) sel = new Set([h.id])
-    if (double && 'cmds' in h) {
-      // shortcut: "connected" means the outline/fill drawn with identical geometry; real connectivity arrives with merge drawing (v0.6).
-      const same = JSON.stringify(h.cmds)
-      for (const q of paths.value) if (JSON.stringify(q.cmds) === same) sel.add(q.id)
-    }
+    if (double && 'cmds' in h) for (const id of connected(paths.value, h.id)) sel.add(id) // the whole line, or a fill and its outline
     selection.value = sel
     mode = sel.has(h.id) ? 'move' : null
   },
   move(e) {
     if (mode === 'marquee') marquee.value = rectFrom(start.pt, e.pt)
     else if (mode === 'move' && (dragOffset.value || dragged(e))) dragOffset.value = { x: e.pt.x - start.pt.x, y: e.pt.y - start.pt.y }
+    else if (mode === 'reshape' && reshape && dragged(e))
+      editPaths('at' in reshape
+        ? moveVertex(basePaths.value, reshape.at, e.pt.x - start.pt.x, e.pt.y - start.pt.y)
+        : bendSegment(basePaths.value, reshape.id, reshape.i, start.pt, e.pt))
   },
-  up() {
+  up(e) {
     const off = dragOffset.value
-    if (off) editItems(transformSelection(baseItems.value, selection.value, translation(off.x, off.y)), true)
+    if (mode === 'reshape') {
+      if (dragged(e)) commit(doc.value)
+      else if (reshape) selection.value = new Set([hit(start.pt)!.id]) // just a click: select the line
+    } else if (off) dropMoved(off)
     else if (mode === 'marquee' && marquee.value) {
       const box = marquee.value
       const sel = new Set(start.shift ? selection.value : [])
+      selectCut(boxCmds({ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h }), sel)
       for (const item of items.value) {
-        if (item.type === 'shape') item.paths.forEach((p) => contains(box, bounds(p.cmds)) && sel.add(p.id))
-        else {
+        if (item.type !== 'shape') {
           const b = itemBounds(doc.value, item)
           if (b && contains(box, b)) sel.add(item.id)
         }
@@ -444,6 +475,7 @@ const arrow: StageTool = {
   },
   cancel() {
     mode = null
+    reshape = null
     marquee.value = null
     dragOffset.value = null
   },
