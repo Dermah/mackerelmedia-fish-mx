@@ -22,11 +22,12 @@ export type Path = { id: string; cmds: Cmd[]; fill?: Fill; stroke?: Stroke }
 // so a fill can be selected and dragged away from its outline.
 export type Shape = { type: 'shape'; id: string; paths: Path[] }
 /** Items held together and transformed as one; its contents are in the group's own coordinates. */
-export type Group = { type: 'group'; id: string; matrix: Matrix; items: Item[] }
+/** `pivot` on groups, instances and text: the transformation point (what Free Transform and tweens turn about), in the item's own coordinates. */
+export type Group = { type: 'group'; id: string; matrix: Matrix; items: Item[]; pivot?: Point }
 /** A placed copy of a library symbol. Graphic instances play in step with their parent timeline. */
-export type Instance = { type: 'instance'; id: string; symbolId: string; matrix: Matrix; firstFrame?: number; effect?: ColorEffect }
+export type Instance = { type: 'instance'; id: string; symbolId: string; matrix: Matrix; firstFrame?: number; effect?: ColorEffect; pivot?: Point }
 /** Static text, top-left at the matrix origin. Lines are separated by newlines. */
-export type Text = { type: 'text'; id: string; matrix: Matrix; text: string; font: string; size: number; color: string; bold?: boolean; italic?: boolean }
+export type Text = { type: 'text'; id: string; matrix: Matrix; text: string; font: string; size: number; color: string; bold?: boolean; italic?: boolean; pivot?: Point }
 export type Item = Shape | Group | Instance | Text // grows: Bitmap
 
 export type SymbolKind = 'graphic' | 'movieclip' | 'button'
@@ -174,6 +175,7 @@ export function parseDoc(text: string): Doc {
         continue
       }
       if (!Array.isArray(item.matrix) || item.matrix.length !== 6 || !item.matrix.every(num)) bad('bad transform')
+      if (item.pivot !== undefined && !(num(item.pivot?.x) && num(item.pivot?.y))) bad('bad transformation point')
       if (item.type === 'group') checkItems(item.items, depth + 1)
       else if (item.type === 'text') {
         if (typeof item.text !== 'string' || typeof item.font !== 'string' || !(item.size > 0) || typeof item.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(item.color)) bad('bad text')

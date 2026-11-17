@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { rectCmds } from './geom'
-import { rotateAbout, translation, type Matrix } from './matrix'
+import { identity, rotateAbout, translation, type Matrix } from './matrix'
 import { emptyDoc, getItems, setItems, type Doc, type Instance, type Loc } from './model'
 import { createMotionTween, insertFrame, insertKeyframe, layerLength, setTween, updateLayer } from './timeline'
 import { defaultTween, easeTime, itemsAt, tweenEnd, tweenMatrix } from './tween'
@@ -19,6 +19,9 @@ test('tweenMatrix lerps position and scale, and turns rigidly the short way roun
   close(tweenMatrix(rotateAbout(0.3, o), rotateAbout(1, o), 0.5, { ...defaultTween, rotate: 'none' }), rotateAbout(0.3, o))
   close(tweenMatrix([1, 0, 0, 1, 0, 0], [4, 0, 0, 4, 0, 0], 0.5, { ...defaultTween, scale: false }), [1, 0, 0, 1, 0, 0])
   close(tweenMatrix([-1, 0, 0, 1, 0, 0], [-1, 0, 0, 1, 8, 0], 0.5, defaultTween), [-1, 0, 0, 1, 4, 0]) // flipped stays flipped
+  // spinning about a transformation point keeps that point still
+  const c = { x: 10, y: 5 }
+  close(tweenMatrix(identity, identity, 0.5, { ...defaultTween, rotate: 'cw', times: 1 }, c), rotateAbout(Math.PI, c))
 })
 
 test('easeTime keeps the ends and bends the middle', () => {

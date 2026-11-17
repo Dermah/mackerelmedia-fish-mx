@@ -26,7 +26,8 @@ function decompose(m: Matrix) {
   return { x, y, sx: Math.hypot(a, b), sy: flip * Math.hypot(c, d), ry: Math.atan2(b, a), rx: Math.atan2(-c * flip, d * flip) }
 }
 
-export function tweenMatrix(m0: Matrix, m1: Matrix, t: number, tw: Tween): Matrix {
+/** Interpolates two poses; `pivot` (item coordinates) is the point that travels in a straight line while the item turns and scales about it. */
+export function tweenMatrix(m0: Matrix, m1: Matrix, t: number, tw: Tween, pivot = { x: 0, y: 0 }): Matrix {
   const p = decompose(m0), q = decompose(m1)
   let turn = wrap(q.ry - p.ry)
   if (tw.rotate === 'none') turn = 0
@@ -38,7 +39,11 @@ export function tweenMatrix(m0: Matrix, m1: Matrix, t: number, tw: Tween): Matri
   const rx = ry + lerp(wrap(p.rx - p.ry), wrap(q.rx - q.ry)) // skew rides along with the turn
   const sx = tw.scale ? lerp(p.sx, q.sx) : p.sx
   const sy = tw.scale ? lerp(p.sy, q.sy) : p.sy
-  return [sx * Math.cos(ry), sx * Math.sin(ry), -sy * Math.sin(rx), sy * Math.cos(rx), lerp(p.x, q.x), lerp(p.y, q.y)]
+  const a = sx * Math.cos(ry), b = sx * Math.sin(ry), c = -sy * Math.sin(rx), d = sy * Math.cos(rx)
+  const at = (m: Matrix) => ({ x: m[0] * pivot.x + m[2] * pivot.y + m[4], y: m[1] * pivot.x + m[3] * pivot.y + m[5] })
+  const p0 = at(m0), p1 = at(m1)
+  const px = lerp(p0.x, p1.x), py = lerp(p0.y, p1.y)
+  return [a, b, c, d, px - (a * pivot.x + c * pivot.y), py - (b * pivot.x + d * pivot.y)]
 }
 
 /** Flash's ease: a quadratic bend of time that never runs backwards for |ease| <= 100. */
@@ -79,7 +84,7 @@ export function itemsAt(layer: Layer, k: Keyframe, frame: number): Item[] {
   return k.items.map((i) => {
     const to = ends.get(i)
     if (!to || i.type === 'shape') return i
-    const moved = { ...i, matrix: tweenMatrix(i.matrix, to.matrix, t, k.tween!) }
+    const moved = { ...i, matrix: tweenMatrix(i.matrix, to.matrix, t, k.tween!, i.pivot) }
     if (i.type !== 'instance' || to.type !== 'instance') return moved
     // Colour effects fade between the two keyframes' settings.
     const ct = lerpTransform(effectTransform(i.effect), effectTransform(to.effect), t)

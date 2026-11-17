@@ -1,4 +1,4 @@
-import { effect } from '@preact/signals'
+import { effect, signal } from '@preact/signals'
 import { anchorPoints, bendSegment, bounds, brushCmds, contains, lineCmds, moveVertex, nearestCmd, rectCmds as boxCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
 import { itemBounds, selectionBounds, transformSelection } from '../core/items'
 import { apply, identity, invert, multiply, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
@@ -491,19 +491,25 @@ const arrow: StageTool = {
 // just outside a corner rotates.
 const handleSize = () => (coarse ? 22 : 8) / pxScale()
 const handles = [0, 0.5, 1].flatMap((hy) => [0, 0.5, 1].filter((hx) => hx !== 0.5 || hy !== 0.5).map((hx) => ({ hx, hy })))
-type Frame = { r: Rect; F: Matrix }
+// `pivot` is the transformation point, in the frame's own coordinates.
+type Frame = { r: Rect; F: Matrix; pivot: Point }
 let kept: (Frame & { sel: Set<string>; doc: object }) | null = null
+/** Bumped when the overlay changes without the document changing (dragging a raw selection's pivot). */
+export const overlayTick = signal(0)
+const centre = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 })
 function frameOf(list: Item[] = baseItems.value): Frame | null {
   const sel = selection.value
   const only = sel.size === 1 && list.find((i) => i.type !== 'shape' && sel.has(i.id))
   if (only && 'matrix' in only) {
     const r = itemBounds(doc.value, { ...only, matrix: identity } as Item)
     // a collapsed matrix can't be inverted to find the handles: fall back to the upright box
-    if (r && Math.abs(only.matrix[0] * only.matrix[3] - only.matrix[1] * only.matrix[2]) > 1e-6) return { r, F: only.matrix }
+    // an instance turns about its registration point unless given another, as tweens do
+    const pivot = only.pivot ?? (only.type === 'instance' ? { x: 0, y: 0 } : r && centre(r))
+    if (r && pivot && Math.abs(only.matrix[0] * only.matrix[3] - only.matrix[1] * only.matrix[2]) > 1e-6) return { r, F: only.matrix, pivot }
   }
   if (kept && kept.sel === sel && kept.doc === committed.value) return kept
   const r = selectionBounds(doc.value, list, sel)
-  return r && { r, F: identity }
+  return r && { r, F: identity, pivot: centre(r) }
 }
 const at = (f: Frame, hx: number, hy: number) => apply(f.F, { x: f.r.x + hx * f.r.w, y: f.r.y + hy * f.r.h })
 // Touch has no hover to reveal the rotate zone, so phones get a visible knob above the top-centre handle.
@@ -536,7 +542,7 @@ function transformFor(f: Frame, s: Point): Grab | null {
   const hx_ = hs / (Math.hypot(F[0], F[1]) || 1), hy_ = hs / (Math.hypot(F[2], F[3]) || 1)
   // scale and skew are worked out in the box's own frame, then carried back out to the stage
   const out = (L: Matrix) => multiply(F, multiply(L, inv))
-  const c = at(f, 0.5, 0.5)
+  const c = apply(F, f.pivot) // turning is about the transformation point
   const rotate: Grab = { cursor: rotateCursor, make: (e) => {
     const turn = Math.atan2(e.pt.y - c.y, e.pt.x - c.x) - Math.atan2(s.y - c.y, s.x - c.x)
     return rotateAbout(e.shift ? Math.round(turn / (Math.PI / 4)) * (Math.PI / 4) : turn, c) // shift: 45 degree steps
@@ -546,8 +552,9 @@ function transformFor(f: Frame, s: Point): Grab | null {
   const ratio = (now: number, from: number, anchor: number) => (Math.abs(from - anchor) < 1e-6 ? 1 : (now - anchor) / (from - anchor))
   for (const { hx, hy } of handles) {
     if (Math.abs(pt.x - (box.x + hx * box.w)) > hx_ || Math.abs(pt.y - (box.y + hy * box.h)) > hy_) continue
-    const anchor = { x: box.x + (1 - hx) * box.w, y: box.y + (1 - hy) * box.h }
+    const opposite = { x: box.x + (1 - hx) * box.w, y: box.y + (1 - hy) * box.h }
     return { cursor: dirCursor(F, (hx - 0.5) * box.w, (hy - 0.5) * box.h), make: (e) => {
+      const anchor = e.alt ? f.pivot : opposite // Alt scales about the transformation point
       const p = local(e.pt)
       let sx = hx === 0.5 ? 1 : ratio(p.x, pt.x, anchor.x)
       let sy = hy === 0.5 ? 1 : ratio(p.y, pt.y, anchor.y)
@@ -577,6 +584,8 @@ function transformFor(f: Frame, s: Point): Grab | null {
 /** Cursor for the Free Transform tool hovering at `pt`, so the scale, skew and rotate zones are findable. */
 export function transformCursor(pt: Point) {
   const f = frameOf()
+  const p = f && apply(f.F, f.pivot)
+  if (p && Math.hypot(pt.x - p.x, pt.y - p.y) < handleSize() * 0.8) return 'move'
   return (f && transformFor(f, pt)?.cursor) ?? 'default'
 }
 
@@ -607,30 +616,53 @@ export function selectAt(pt: Point) {
   else if (!selection.value.has(h.id)) selection.value = new Set([h.id])
 }
 
+// Dragging the transformation point (the white circle) moves it. A group's, instance's or text's is
+// saved with it; a raw selection's lasts while it stays selected under Free Transform.
+let pivotDrag: Frame | null = null
+let livePivot: Point | null = null // shown while dragging; saved on release
+function setPivot(f: Frame, pt: Point, final: boolean) {
+  const pivot = apply(invert(f.F), pt)
+  const sel = selection.value
+  const only = sel.size === 1 && baseItems.value.find((i) => i.type !== 'shape' && sel.has(i.id))
+  livePivot = final ? null : pivot
+  if (only && final) return editItems(baseItems.value.map((i) => (i === only ? { ...only, pivot } : i)), true)
+  if (!only) kept = { ...f, pivot, sel, doc: committed.value }
+  overlayTick.value++
+}
 const freeTransform: StageTool = {
   down(e) {
     start = e
     const f = frameOf()
+    const p = f && apply(f.F, f.pivot)
+    if (f && p && Math.hypot(e.pt.x - p.x, e.pt.y - p.y) < handleSize() * 0.8) return void (pivotDrag = f)
     transform = (f && transformFor(f, e.pt)?.make) ?? null
     if (!transform) arrow.down!(e) // nothing grabbed: behave as the Arrow tool, to pick what to transform
   },
   move(e) {
+    if (pivotDrag) return setPivot(pivotDrag, e.pt, false)
     if (!transform) return arrow.move!(e)
     if (dragged(e)) editItems(transformSelection(baseItems.value, selection.value, (live = transform(e))))
   },
   up(e) {
+    if (pivotDrag) {
+      if (dragged(e)) setPivot(pivotDrag, e.pt, true)
+      livePivot = null
+      overlayTick.value++
+      return void (pivotDrag = null)
+    }
     if (!transform) return arrow.up!(e)
     const f = frameOf()
     if (dragged(e)) {
       commit(doc.value)
       floatPaths(selection.value)
-      if (f) kept = { r: f.r, F: multiply(live, f.F), sel: selection.value, doc: committed.value }
+      if (f) kept = { r: f.r, F: multiply(live, f.F), pivot: f.pivot, sel: selection.value, doc: committed.value }
     } else revert()
     transform = null
     live = identity
   },
   cancel() {
     transform = null
+    pivotDrag = livePivot = null
     live = identity
     arrow.cancel!()
   },
@@ -766,7 +798,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
     ctx.restore()
     const base = tool.value === 'freeTransform' && !off && frameOf()
     if (base) {
-      const f = { r: base.r, F: multiply(live, base.F) } // follows the drag in progress
+      const f = { r: base.r, F: multiply(live, base.F), pivot: livePivot ?? base.pivot } // follows the drag in progress
       const hs = (coarse ? 10 : 6) * px
       ctx.strokeStyle = ctx.fillStyle = '#000'
       ctx.lineWidth = px
@@ -788,6 +820,13 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
         ctx.fill()
         ctx.stroke()
       }
+      // the transformation point: a small white circle
+      const p = apply(f.F, f.pivot)
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, hs * 0.6, 0, 2 * Math.PI)
+      ctx.fillStyle = '#fff'
+      ctx.fill()
+      ctx.stroke()
     }
   }
   if (anchors.length) {
