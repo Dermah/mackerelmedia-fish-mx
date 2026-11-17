@@ -1,6 +1,7 @@
 import { keyframeAt, type Cmd, type Doc, type Instance, type Item, type Path, type Sym, type Timeline } from './model'
 import { timelineLength } from './timeline'
 import { itemsAt } from './tween'
+import { drawText } from './text'
 import { combine, effectTransform, isNoColor, transformColor, type ColorTransform } from './color'
 
 // Paths are immutable, so a built Path2D can be cached against the command array.
@@ -82,6 +83,7 @@ export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[]
       ctx.save()
       ctx.transform(...item.matrix)
       if (item.type === 'group') drawItems(ctx, doc, item.items, opts, local, depth + 1)
+      else if (item.type === 'text') drawText(ctx, item, opts.ct)
       else {
         const sym = doc.library[item.symbolId]
         // depth guard: a damaged file could have a symbol that contains itself

@@ -221,6 +221,10 @@ export const fillColor = signal<string | null>('#0066cc')
 export const strokeWidth = signal(1)
 /** Brush and Eraser sizes in screen pixels, as Flash's size menus were (they don't change with zoom). */
 export const brushSize = signal(8)
+/** Text tool settings, used for new text and shown in the Property inspector. */
+export const textStyle = signal({ font: 'Times New Roman', size: 12, color: '#000000', bold: false, italic: false })
+/** Text being typed on the stage: a new block at `pt`, or the existing item `id`. */
+export const textEdit = signal<{ id: string | null; pt: Point; text: string } | null>(null)
 export const eraserSize = signal(10)
 export const activeColor = signal<'stroke' | 'fill'>('fill') // which one the swatch panels edit
 

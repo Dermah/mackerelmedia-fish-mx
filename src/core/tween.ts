@@ -50,7 +50,7 @@ export const easeTime = (t: number, ease: number) => {
 // Groups and instances pair up in order with those of the same kind (and symbol) on the end keyframe.
 // Raw shapes don't motion tween; they stay as they are on the start keyframe.
 type Moving = Exclude<Item, { type: 'shape' }>
-const same = (a: Moving, b: Moving) => a.type === b.type && (a.type === 'group' || (b.type === 'instance' && a.symbolId === b.symbolId))
+const same = (a: Moving, b: Moving) => a.type === b.type && (a.type !== 'instance' || (b.type === 'instance' && a.symbolId === b.symbolId))
 function pairs(from: Item[], to: Item[]) {
   const ends = to.filter((i): i is Moving => i.type !== 'shape')
   const out = new Map<Item, Moving>()

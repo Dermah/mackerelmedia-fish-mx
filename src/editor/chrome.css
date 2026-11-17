@@ -67,7 +67,8 @@ select {
   box-shadow: var(--raised);
   padding: 3px 8px;
 }
-.btn:active {
+.btn:active,
+.btn.pressed {
   box-shadow: var(--sunken);
 }
 .field {
@@ -997,4 +998,20 @@ input.tl-name {
   display: block;
   width: calc(100% - 6px);
   margin: 3px;
+}
+
+/* Text being typed on the stage */
+.text-edit {
+  position: absolute;
+  z-index: 2;
+  min-width: 2em;
+  margin: 0;
+  padding: 0 2px;
+  border: 1px solid #000;
+  background: rgba(255, 255, 255, 0.92);
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+  white-space: pre;
+  outline: none;
 }

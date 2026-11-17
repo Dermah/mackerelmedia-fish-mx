@@ -2,11 +2,12 @@ import { effect } from '@preact/signals'
 import { anchorPoints, bounds, brushCmds, contains, lineCmds, moveAnchor, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
 import { itemBounds, selectionBounds, transformSelection } from '../core/items'
 import { apply, invert, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
-import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect } from '../core/model'
+import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect, type Text } from '../core/model'
+import { textSize } from '../core/text'
 import { path2d } from '../core/render'
 import {
   baseItems, basePaths, brushSize, coarse, eraserSize, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
-  lasso, marquee, parents, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
+  lasso, marquee, parents, textEdit, textStyle, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
 } from './state'
 
 /** Pointer position in the coordinates of the container being edited (`pt`) and in screen pixels. */
@@ -160,13 +161,17 @@ function hitPath(p: Path, pt: Point, reach: number) {
 function hitAny(list: Item[], pt: Point, reach: number, depth = 0): boolean {
   return list.some((item) => {
     if (item.type === 'shape') return item.paths.some((p) => hitPath(p, pt, reach))
+    if (item.type === 'text') {
+      const q = apply(invert(item.matrix), pt), { w, h } = textSize(item)
+      return q.x > -reach && q.y > -reach && q.x < w + reach && q.y < h + reach
+    }
     const sym = item.type === 'instance' ? doc.value.library[item.symbolId] : null
     const inner = item.type === 'group' ? item.items : sym && depth < 12 ? sym.timeline.layers.flatMap((l) => (l.visible ? (keyframeAt(l, 0)?.items ?? []) : [])) : []
     return hitAny(inner, apply(invert(item.matrix), pt), reach / (scaleOf(item.matrix) || 1), depth + 1)
   })
 }
 /** The topmost selectable thing under `pt`: a group or instance, else a raw path. */
-function hit(pt: Point): Path | Group | Instance | undefined {
+function hit(pt: Point): Path | Exclude<Item, { type: 'shape' }> | undefined {
   const reach = touchReach()
   for (const item of [...items.value].reverse()) if (item.type !== 'shape' && hitAny([item], pt, reach)) return item
   return [...paths.value].reverse().find((p) => hitPath(p, pt, reach))
@@ -313,6 +318,37 @@ const subselect: StageTool = {
   cancel: () => void (grabbed = null),
 }
 
+// Text: click to start a text block, or click existing text to edit it. Typing happens in a
+// box over the stage (see Stage); finishing it stores the text.
+const editText = (t: Text) => (selection.value = new Set(), (textEdit.value = { id: t.id, pt: { x: t.matrix[4], y: t.matrix[5] }, text: t.text }))
+const textTool: StageTool = {
+  down(e) {
+    if (textEdit.value) return finishText()
+    const h = hit(e.pt)
+    if (h && 'type' in h && h.type === 'text') return editText(h)
+    textEdit.value = { id: null, pt: e.pt, text: '' }
+  },
+}
+/** Stores the text being typed: a new item, an edit, or (if emptied) a deletion. */
+export function finishText() {
+  const t = textEdit.value
+  textEdit.value = null
+  if (!t) return
+  const list = baseItems.value
+  if (t.id) {
+    const old = list.find((i) => i.id === t.id)
+    if (!old || (old.type === 'text' && old.text === t.text)) return
+    return editItems(t.text.trim() ? list.map((i) => (i.id === t.id ? { ...i, text: t.text } : i)) : list.filter((i) => i.id !== t.id), true)
+  }
+  if (!t.text.trim()) return
+  const id = newId()
+  editItems([...list, { type: 'text', id, matrix: translation(t.pt.x, t.pt.y), text: t.text, ...textStyle.value }], true)
+  selection.value = new Set([id])
+}
+effect(() => {
+  if (tool.value !== 'text' && tool.value !== 'arrow' && textEdit.peek()) finishText()
+})
+
 let mode: 'move' | 'marquee' | null = null
 let lastClick = { id: '', t: 0 }
 
@@ -329,7 +365,7 @@ const arrow: StageTool = {
       mode = 'marquee'
       return
     }
-    if (double && 'type' in h) return enterEdit(h) // double-click a group or symbol: edit it in place
+    if (double && 'type' in h) return h.type === 'text' ? editText(h) : enterEdit(h) // double-click a group or symbol: edit it in place
     let sel = new Set(selection.value)
     if (e.shift) sel.has(h.id) ? sel.delete(h.id) : sel.add(h.id)
     else if (!sel.has(h.id)) sel = new Set([h.id])
@@ -464,6 +500,7 @@ export const tools: Record<string, StageTool> = {
   freeTransform,
   brush,
   pen,
+  text: textTool,
   subselect,
   dropper,
   eraser,

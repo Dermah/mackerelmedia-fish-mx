@@ -5,8 +5,10 @@ import type { Point } from '../core/model'
 import { apply, invert } from '../core/matrix'
 import { timelineOf } from '../core/model'
 import { drawItems, drawTimeline } from '../core/render'
-import { canEdit, frameFocus, lasso, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
-import { drawOverlay, pickLayer, selectAt, tools, transformCursor, type ToolEvent } from './stageTools'
+import { canEdit, frameFocus, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { fontCss } from '../core/text'
+import { scaleOf } from '../core/matrix'
+import { drawOverlay, finishText, pickLayer, selectAt, tools, transformCursor, type ToolEvent } from './stageTools'
 
 // Diagnostic readout for problems that only show on a real device: open the app with ?debug.
 const hud = location.search.includes('debug')
@@ -34,6 +36,29 @@ addEventListener('keyup', (e) => e.code === 'Space' && (spaceDown = false))
 const pointers = new Map<number, Point>()
 let active: (typeof tools)[string] | null = null
 let pinch: { dist: number; mid: Point } | null = null
+
+/** The box text is typed into, laid over the stage where the text will sit. */
+function TextBox() {
+  const te = textEdit.value
+  if (!te) return null
+  const item = items.value.find((i) => i.id === te.id)
+  const style = item?.type === 'text' ? item : textStyle.value
+  const v = view.value, k = v.zoom * scaleOf(ctxMatrix.value)
+  const at = apply(ctxMatrix.value, te.pt)
+  return (
+    <textarea
+      class="text-edit"
+      aria-label="Text"
+      spellcheck={false}
+      style={`left:${v.x + at.x * v.zoom}px;top:${v.y + at.y * v.zoom}px;font:${fontCss({ ...style, size: style.size * k })};color:${style.color};line-height:1.2`}
+      value={te.text}
+      ref={(el) => el?.focus()}
+      onInput={(e) => (textEdit.value = { ...te, text: e.currentTarget.value })}
+      onBlur={finishText}
+      onKeyDown={(e) => e.key === 'Escape' && finishText()}
+    />
+  )
+}
 
 export function Stage() {
   const [hover, setHover] = useState('default')
@@ -220,6 +245,7 @@ export function Stage() {
       onWheel={wheel}
       onContextMenu={contextMenu}
     />
+    <TextBox />
     </div>
   )
 }

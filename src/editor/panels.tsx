@@ -9,11 +9,12 @@ import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
 import { Icon } from './icons'
 import type { ColorEffect } from '../core/color'
-import type { Instance } from '../core/model'
+import type { Instance, Text } from '../core/model'
+import { fonts } from '../core/text'
 import { setTween } from '../core/timeline'
 import { defaultTween, type Tween } from '../core/tween'
 import { keyframeAt } from '../core/model'
-import { activeColor, baseItems, canEdit, commit, committed, doc, editItems, editSymbol, frameFocus, items, layers, loc, parents, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
+import { activeColor, baseItems, canEdit, commit, committed, doc, editItems, editSymbol, frameFocus, items, layers, textStyle, loc, parents, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
 
 // Static shells of the docked panels. Each becomes live in the milestone that needs it.
 
@@ -70,9 +71,43 @@ function FrameProps() {
   )
 }
 
+// Text properties: for the selected text block, or the Text tool's settings for new text.
+function TextProps({ item }: { item?: Text }) {
+  const s = item ?? textStyle.value
+  const set = (patch: Partial<Text>) =>
+    item ? editItems(baseItems.value.map((i) => (i.id === item.id ? { ...item, ...patch } : i)), true) : (textStyle.value = { ...textStyle.value, ...patch })
+  return (
+    <div class="props">
+      <div class="props-item">
+        <Icon name="text" />
+        <div><b>Static Text</b><br />{item ? '' : 'Tool'}</div>
+      </div>
+      <div class="props-fields">
+        <label>Font:</label>
+        <select class="field" aria-label="Font" value={s.font} onChange={(e) => set({ font: e.currentTarget.value })}>
+          {fonts.map((f) => <option value={f}>{f}</option>)}
+        </select>
+        <label>Size:</label>
+        <input class="field" type="number" aria-label="Font size" min="4" max="200" value={s.size}
+          onChange={(e) => { const v = Math.round(+e.currentTarget.value); v >= 4 && v <= 200 ? set({ size: v }) : (e.currentTarget.value = String(s.size)) }} />
+        <label>Color:</label>
+        <input type="color" aria-label="Text colour" value={s.color} onChange={(e) => set({ color: e.currentTarget.value })} />
+        <span />
+        <span>
+          <button class={'btn' + (s.bold ? ' pressed' : '')} aria-pressed={!!s.bold} onClick={() => set({ bold: !s.bold })}><b>B</b></button>{' '}
+          <button class={'btn' + (s.italic ? ' pressed' : '')} aria-pressed={!!s.italic} onClick={() => set({ italic: !s.italic })}><i>I</i></button>
+        </span>
+      </div>
+    </div>
+  )
+}
+
 function Properties() {
   if (frameFocus.value) return <FrameProps />
   const d = doc.value
+  const pickedText = items.value.filter((i): i is Text => i.type === 'text' && selection.value.has(i.id))
+  if (pickedText.length === 1 && selection.value.size === 1) return <TextProps item={pickedText[0]} />
+  if (tool.value === 'text') return <TextProps />
   const sel = paths.value.filter((p) => selection.value.has(p.id))
   const picked = items.value.filter((i) => i.type !== 'shape' && selection.value.has(i.id))
   const toolName = drawingTools[tool.value]

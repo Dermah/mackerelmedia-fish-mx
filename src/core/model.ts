@@ -24,7 +24,9 @@ export type Shape = { type: 'shape'; id: string; paths: Path[] }
 export type Group = { type: 'group'; id: string; matrix: Matrix; items: Item[] }
 /** A placed copy of a library symbol. Graphic instances play in step with their parent timeline. */
 export type Instance = { type: 'instance'; id: string; symbolId: string; matrix: Matrix; firstFrame?: number; effect?: ColorEffect }
-export type Item = Shape | Group | Instance // grows: Text | Bitmap
+/** Static text, top-left at the matrix origin. Lines are separated by newlines. */
+export type Text = { type: 'text'; id: string; matrix: Matrix; text: string; font: string; size: number; color: string; bold?: boolean; italic?: boolean }
+export type Item = Shape | Group | Instance | Text // grows: Bitmap
 
 export type SymbolKind = 'graphic' | 'movieclip' | 'button'
 export type Sym = { id: string; name: string; kind: SymbolKind; timeline: Timeline }
@@ -167,6 +169,9 @@ export function parseDoc(text: string): Doc {
       }
       if (!Array.isArray(item.matrix) || item.matrix.length !== 6 || !item.matrix.every(num)) bad('bad transform')
       if (item.type === 'group') checkItems(item.items, depth + 1)
+      else if (item.type === 'text') {
+        if (typeof item.text !== 'string' || typeof item.font !== 'string' || !(item.size > 0) || typeof item.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(item.color)) bad('bad text')
+      }
       else if (item.type === 'instance') {
         if (!Object.hasOwn(library, item.symbolId)) bad('instance of a missing symbol')
         const e = item.effect

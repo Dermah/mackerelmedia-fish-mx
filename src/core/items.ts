@@ -1,4 +1,5 @@
 import { bounds, union } from './geom'
+import { textSize } from './text'
 import { identity, multiply, scaleOf, transformCmds, transformRect, translation, type Matrix } from './matrix'
 import { getItems, keyframeAt, newId, newLayer, setItems, type Doc, type Group, type Instance, type Item, type Loc, type Path, type Rect, type Shape, type SymbolKind, type Timeline } from './model'
 
@@ -20,7 +21,7 @@ export function mapSelection(
   items: Item[],
   sel: Set<string>,
   onPath: (p: Path) => Path | null,
-  onItem: (i: Group | Instance) => Item | null,
+  onItem: (i: Exclude<Item, Shape>) => Item | null,
 ): Item[] {
   return items.flatMap((i): Item[] => {
     if (isShape(i)) return [{ ...i, paths: i.paths.flatMap((p) => (sel.has(p.id) ? (onPath(p) ?? []) : [p])) }]
@@ -40,6 +41,7 @@ const timelineItems = (t: Timeline, frame: number) => [...t.layers].reverse().fl
 /** Bounding box of an item in its container's coordinates (first frame, for symbols). Null if empty. */
 export function itemBounds(doc: Doc, item: Item, depth = 0): Rect | null {
   if (isShape(item)) return unite(item.paths.map((p) => bounds(p.cmds)))
+  if (item.type === 'text') return transformRect({ x: 0, y: 0, ...textSize(item) }, item.matrix)
   const sym = item.type === 'instance' ? doc.library[item.symbolId] : null
   const inner = item.type === 'group' ? item.items : sym && depth < 12 ? timelineItems(sym.timeline, 0) : []
   const box = unite(inner.map((i) => itemBounds(doc, i, depth + 1)))
