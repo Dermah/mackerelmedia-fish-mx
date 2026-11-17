@@ -54,6 +54,9 @@ export type DrawOptions = {
   color?: string
   /** Colour effect inherited from enclosing instances. */
   ct?: ColorTransform
+  /** Player only: the frame a movie clip shows, keyed by where it sits (layer and stacking order), so clips play on their own. */
+  clip?: (key: string, sym: Sym) => number
+  key?: string
 }
 
 /** Which frame of a symbol an instance shows when its parent keyframe has been showing for `local` frames. */
@@ -70,10 +73,10 @@ export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[]
     draw()
     ctx.translate(-moved.x, -moved.y)
   }
-  for (const item of items) {
+  items.forEach((item, n) => {
     if (item.type === 'shape') {
       for (const p of item.paths) shifted(p.id, () => drawPath(ctx, p, opts.color, opts.ct))
-      continue
+      return
     }
     shifted(item.id, () => {
       ctx.save()
@@ -84,11 +87,13 @@ export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[]
         // depth guard: a damaged file could have a symbol that contains itself
         const own = effectTransform(item.effect)
         const ct = isNoColor(own) ? opts.ct : opts.ct ? combine(opts.ct, own) : own
-        if (sym && depth < 12) drawTimeline(ctx, doc, sym.timeline, symbolFrame(sym, item, local), { ...opts, ct }, depth + 1)
+        const key = `${opts.key ?? ''}:${n}:${item.symbolId}`
+        const frame = sym && (sym.kind === 'movieclip' && opts.clip ? opts.clip(key, sym) : symbolFrame(sym, item, local))
+        if (sym && depth < 12) drawTimeline(ctx, doc, sym.timeline, frame || 0, { ...opts, ct, key }, depth + 1)
       }
       ctx.restore()
     })
-  }
+  })
 }
 
 /** Draws one frame of a timeline in its own coordinates; the caller sets the transform. */
@@ -98,6 +103,6 @@ export function drawTimeline(ctx: CanvasRenderingContext2D, doc: Doc, timeline: 
     const k = layer.visible && keyframeAt(layer, frame)
     if (!k) continue
     const color = opts.outline || layer.outline ? (layer.color ?? '#4f80ff') : opts.color
-    drawItems(ctx, doc, itemsAt(layer, k, frame), { ...opts, color }, frame - k.index, depth)
+    drawItems(ctx, doc, itemsAt(layer, k, frame), { ...opts, color, key: `${opts.key ?? ''}/${i}` }, frame - k.index, depth)
   }
 }

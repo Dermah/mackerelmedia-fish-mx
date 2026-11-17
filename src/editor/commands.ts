@@ -1,4 +1,5 @@
 import { breakApart, convertToSymbol, deleteSelection, groupSelection, transformSelection } from '../core/items'
+import { publish, testing } from './TestMovie'
 import { translation } from '../core/matrix'
 import { emptyDoc, newId, newLayer, parseDoc, type Item, type Layer } from '../core/model'
 import { addLayer, clearKeyframe, createMotionTween, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
@@ -119,6 +120,8 @@ export const actions: Record<string, () => void> = {
   Ungroup: release(false),
   'Break Apart': release(true),
   'Convert to Symbol...': toSymbol,
+  'Test Movie': () => (stop(), (testing.value = committed.value)),
+  Publish: () => publish(committed.value),
   'Free Transform': () => (tool.value = 'freeTransform'),
   'Create Motion Tween': () => (commit(createMotionTween(committed.value, loc.value)), (selection.value = new Set())),
   'New Symbol...': newSymbol,
@@ -149,6 +152,11 @@ const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRigh
 
 addEventListener('keydown', (e) => {
   const target = e.target as Element
+  if (testing.value) {
+    // The Test Movie window has the keyboard; Escape or Ctrl+Enter closes it.
+    if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) testing.value = null
+    return
+  }
   if (target.closest?.('input, select, textarea') || (e.key === 'Enter' && target.closest?.('button, [role=button]'))) return
   const ctrl = e.ctrlKey || e.metaKey
   const k = e.key.toLowerCase()
@@ -160,7 +168,8 @@ addEventListener('keydown', (e) => {
     : k === 'f5' ? (e.shiftKey ? removeFrames : frame)
     : k === 'f6' ? (e.shiftKey ? clearKey : keyframe)
     : k === 'f7' ? blankKeyframe
-    : k === 'enter' && !ctrl ? togglePlay
+    : k === 'enter' ? (ctrl ? actions['Test Movie'] : togglePlay)
+    : k === 'f12' && e.shiftKey ? actions.Publish
     : k === ',' ? stepBy(-1)
     : k === '.' ? stepBy(1)
     : ctrl && e.altKey && k === 'r' ? rewind

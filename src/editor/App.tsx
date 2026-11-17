@@ -6,6 +6,7 @@ import { Panel } from './Panel'
 import { bottomPanels, sidePanels, type PanelDef } from './panels'
 import { Stage } from './Stage'
 import { SymbolDialog } from './Dialog'
+import { TestMovie } from './TestMovie'
 import { doc, exitEdit, isPhone, loc, parents, showFrame, view } from './state'
 import { Timeline } from './Timeline'
 import { ToolsPanel } from './ToolsPanel'
@@ -114,6 +115,7 @@ export function App() {
       <ColorPopup />
       <ContextMenu />
       <SymbolDialog />
+      <TestMovie />
     </div>
   )
 }

@@ -974,3 +974,20 @@ input.tl-name {
   border-right: 0;
   background: none;
 }
+
+/* Test Movie window: the movie fitted inside, keeping its shape. */
+.test-movie {
+  width: min(90vw, 760px);
+}
+.test-movie-stage {
+  position: relative;
+  max-height: 75vh;
+  margin: 6px;
+  border: 1px solid #808080;
+}
+.test-movie-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
