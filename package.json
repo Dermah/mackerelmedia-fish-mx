@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@preact/signals": "^2.11.4",
+    "paper": "0.12.18",
     "preact": "^11.2.0"
   },
   "devDependencies": {

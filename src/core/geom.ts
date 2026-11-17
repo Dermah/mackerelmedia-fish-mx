@@ -166,3 +166,88 @@ export function moveAnchor(cmds: Cmd[], i: number, dx: number, dy: number): Cmd[
   }
   return out as Cmd[]
 }
+
+const close = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 0.05
+/** Where each command starts: the previous command's end (or the subpath's start for a closing Z). */
+function starts(cmds: Cmd[]): (Point | null)[] {
+  let at: Point | null = null, sub: Point | null = null
+  return cmds.map((c) => {
+    const from = at
+    if (c[0] === 'M') sub = { x: c[1], y: c[2] }
+    at = c[0] === 'Z' ? sub : { x: c[c.length - 2] as number, y: c[c.length - 1] as number }
+    return c[0] === 'M' ? null : from
+  })
+}
+function pointOn(from: Point, c: Cmd, t: number): Point {
+  const u = 1 - t
+  if (c[0] === 'Q') return { x: u * u * from.x + 2 * u * t * c[1] + t * t * c[3], y: u * u * from.y + 2 * u * t * c[2] + t * t * c[4] }
+  if (c[0] === 'C')
+    return {
+      x: u * u * u * from.x + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t * t * t * c[5],
+      y: u * u * u * from.y + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t * t * t * c[6],
+    }
+  const to = c[0] === 'Z' ? from : { x: c[1] as number, y: c[2] as number }
+  return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }
+}
+/** The drawing command of `cmds` passing closest to `pt`. */
+export function nearestCmd(cmds: Cmd[], pt: Point): number {
+  const from = starts(cmds)
+  let best = -1, bestD = Infinity
+  cmds.forEach((c, i) => {
+    const f = from[i]
+    if (!f || c[0] === 'Z') return
+    for (let k = 0; k <= 8; k++) {
+      const p = pointOn(f, c, k / 8)
+      const d = Math.hypot(p.x - pt.x, p.y - pt.y)
+      if (d < bestD) (bestD = d), (best = i)
+    }
+  })
+  return best
+}
+
+/** Moves every anchor sitting at `at`, in all of `paths`, by (dx, dy): dragging a shared corner with the Arrow tool. */
+export function moveVertex<P extends { cmds: Cmd[] }>(paths: P[], at: Point, dx: number, dy: number): P[] {
+  return paths.map((p) => {
+    let cmds = p.cmds
+    for (const a of anchorPoints(p.cmds)) if (close(a.p, at)) cmds = moveAnchor(cmds, a.i, dx, dy)
+    return cmds === p.cmds ? p : { ...p, cmds }
+  })
+}
+
+/**
+ * Bends segment `i` of path `id` so it passes through `to` (it was grabbed at `from`), as dragging
+ * a line with the Arrow tool does. Fills bordered by that segment get the same curve.
+ */
+export function bendSegment<P extends { id: string; cmds: Cmd[] }>(paths: P[], id: string, i: number, from: Point, to: Point): P[] {
+  const path = paths.find((p) => p.id === id)!
+  const c = path.cmds[i], p0 = starts(path.cmds)[i]!
+  const p2 = { x: c[c.length - 2] as number, y: c[c.length - 1] as number }
+  const bent: Cmd =
+    c[0] === 'C'
+      ? ['C', c[1] + (to.x - from.x) * 4 / 3, c[2] + (to.y - from.y) * 4 / 3, c[3] + (to.x - from.x) * 4 / 3, c[4] + (to.y - from.y) * 4 / 3, c[5], c[6]]
+      : ['Q', 2 * to.x - (p0.x + p2.x) / 2, 2 * to.y - (p0.y + p2.y) / 2, p2.x, p2.y]
+  const reversed = (b: Cmd, end: Point): Cmd => (b[0] === 'C' ? ['C', b[3], b[4], b[1], b[2], end.x, end.y] : ['Q', b[1] as number, b[2] as number, end.x, end.y])
+  return paths.map((p) => {
+    if (p === path) return { ...p, cmds: p.cmds.map((x, j) => (j === i ? bent : x)) }
+    // make implicit closing sides explicit so they can be matched
+    const cmds: Cmd[] = []
+    let sub: Point | null = null, at: Point | null = null
+    for (const x of p.cmds) {
+      if (x[0] === 'M') sub = { x: x[1], y: x[2] }
+      if (x[0] === 'Z' && sub && at && !close(sub, at)) cmds.push(['L', sub.x, sub.y])
+      cmds.push(x)
+      at = x[0] === 'Z' ? sub : { x: x[x.length - 2] as number, y: x[x.length - 1] as number }
+    }
+    const st = starts(cmds)
+    let hit = false
+    const out = cmds.map((x, j): Cmd => {
+      const s = st[j]
+      if (!s || x[0] === 'Z' || x[0] !== c[0] && !(x[0] === 'L' && c[0] === 'L')) return x
+      const e = { x: x[x.length - 2] as number, y: x[x.length - 1] as number }
+      if (close(s, p0) && close(e, p2)) return (hit = true), bent
+      if (close(s, p2) && close(e, p0)) return (hit = true), reversed(bent, p0)
+      return x
+    })
+    return hit ? { ...p, cmds: out } : p
+  })
+}

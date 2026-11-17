@@ -1,0 +1,259 @@
+// Flash-style "merge drawing" for raw shapes: new fills cut or join the fills beneath them and
+// erase the lines they cover, lines split each other (and fills) where they cross, and lines
+// break at corners so each side can be selected on its own. Geometry comes from paper.js, used
+// only as a maths library here: the document stays plain Path objects.
+import paper from 'paper/dist/paper-core'
+import { brushCmds } from './geom'
+import { newId, type Cmd, type Path, type Point } from './model'
+import { isGradient, type Fill } from './fill'
+
+paper.setup(new paper.Size(1, 1))
+type Item = paper.PathItem
+
+const r3 = (v: number) => Math.round(v * 1000) / 1000
+const svg = (cmds: Cmd[]) => cmds.map((c) => c[0] + c.slice(1).map((v) => r3(v as number)).join(' ')).join('')
+const toPaper = (cmds: Cmd[]): Item => new paper.CompoundPath({ pathData: svg(cmds), insert: false }).reduce({ insert: false }) as Item
+
+/** paper.js geometry back to path commands (absolute M / L / C / Z). */
+function toCmds(item: Item): Cmd[] {
+  const out: Cmd[] = []
+  const parts = item instanceof paper.CompoundPath ? (item.children as paper.Path[]) : [item as paper.Path]
+  for (const p of parts) {
+    if (!p.segments.length) continue
+    const s0 = p.firstSegment.point
+    out.push(['M', r3(s0.x), r3(s0.y)])
+    for (const c of p.curves) {
+      const a = c.point1, b = c.point2
+      if (c.length < 1e-3) continue // splitting can leave zero-length pieces
+      if (c.isStraight()) out.push(['L', r3(b.x), r3(b.y)])
+      else {
+        const h1 = a.add(c.handle1), h2 = b.add(c.handle2)
+        out.push(['C', r3(h1.x), r3(h1.y), r3(h2.x), r3(h2.y), r3(b.x), r3(b.y)])
+      }
+    }
+    if (p.closed) out.push(['Z'])
+  }
+  return out
+}
+
+const empty = (item: Item | null) => !item || (item instanceof paper.CompoundPath ? !item.children.length : !(item as paper.Path).segments.length)
+const area = (item: Item) => Math.abs((item as paper.Path).area)
+
+/**
+ * Splits a fill's geometry into separate pieces: each outer outline with the holes inside it.
+ * Which contours are holes is decided by nesting, not by direction.
+ */
+function pieces(item: Item): Item[] {
+  if (!(item instanceof paper.CompoundPath) || item.children.length < 2) return empty(item) ? [] : [item]
+  const kids = (item.children as paper.Path[]).filter((k) => k.segments.length > 1)
+  const depth = (k: paper.Path) => kids.filter((o) => o !== k && o.contains(k.interiorPoint) && area(o) > area(k)).length
+  const outers = kids.filter((k) => depth(k) % 2 === 0)
+  return outers.map((o) => {
+    // a hole belongs to the smallest outline around it that is bigger than it
+    const holes = kids.filter((k) => depth(k) % 2 === 1 && area(o) > area(k) && o.contains(k.interiorPoint) &&
+      !outers.some((x) => x !== o && area(x) > area(k) && area(x) < area(o) && x.contains(k.interiorPoint)))
+    // even-odd, like our renderer: the holes' winding direction varies with how they were made
+    return new paper.CompoundPath({ children: [o.clone({ insert: false }), ...holes.map((h) => h.clone({ insert: false }))], fillRule: 'evenodd', insert: false }) as Item
+  })
+}
+
+/** Separate open or closed curves of a (possibly compound) stroke result. */
+const strands = (item: Item): paper.Path[] =>
+  (item instanceof paper.CompoundPath ? (item.children as paper.Path[]) : [item as paper.Path]).filter((p) => p.segments.length > 1 && p.length > 1e-3)
+
+const sameFill = (a: Fill, b: Fill) => !isGradient(a) && !isGradient(b) && a.toLowerCase() === b.toLowerCase()
+const touches = (a: Item, b: Item) => a.bounds.intersects(b.bounds, 0.01)
+const overlaps = (a: Item, b: Item) => touches(a, b) && (a.intersects(b) || a.contains(b.interiorPoint) || b.contains(a.interiorPoint))
+
+/** Splits a path at the given offsets along it (and at sharp corners), returning the pieces. */
+function splitAt(path: paper.Path, offsets: number[]): paper.Path[] {
+  const p = path.clone({ insert: false })
+  // sharp corners break a line into separately selectable sides, as in Flash
+  for (const s of p.segments) {
+    if (!p.closed && (s.isFirst() || s.isLast())) continue
+    const inT = s.handleIn.isZero() ? s.point.subtract(s.previous.point) : s.handleIn.multiply(-1)
+    const outT = s.handleOut.isZero() ? s.next.point.subtract(s.point) : s.handleOut
+    if (!inT.isZero() && !outT.isZero() && Math.abs(inT.getDirectedAngle(outT)) > 25) offsets.push(s.location.offset)
+  }
+  const L = p.length
+  let cuts = [...new Set(offsets.map((o) => r3(o)))].filter((o) => o >= 0 && o <= L)
+  if (p.closed) {
+    if (!cuts.length) return [p]
+    const first = cuts[0]
+    p.splitAt(first) // opens the loop at the first cut
+    cuts = cuts.slice(1).map((o) => (o - first + L) % L)
+  }
+  cuts = cuts.filter((o) => o > 1e-3 && o < p.length - 1e-3).sort((a, b) => b - a)
+  const out: paper.Path[] = []
+  for (const o of cuts) {
+    const rest = p.splitAt(o)
+    if (rest) out.push(rest)
+  }
+  return [p, ...out.reverse()].filter((q) => q.length > 1e-3)
+}
+
+const asPath = (base: Path, item: Item, keepId: boolean): Path => ({ ...base, id: keepId ? base.id : newId(), cmds: toCmds(item) })
+
+function addFill(list: Path[], f: Path): Path[] {
+  let F = toPaper(f.cmds)
+  const out: Path[] = []
+  for (const p of list) {
+    const P = toPaper(p.cmds)
+    if (p.fill && sameFill(p.fill, f.fill!) && overlaps(F, P)) {
+      F = F.unite(P, { insert: false }) as Item // same colour joins up
+      continue
+    }
+    if (p.fill && touches(F, P)) {
+      // a new fill cuts away what it covers of other fills
+      out.push(...pieces(P.subtract(F, { insert: false }) as Item).map((q, i) => asPath(p, q, i === 0)))
+      continue
+    }
+    if (p.stroke && touches(F, P)) {
+      // and erases the lines beneath it
+      out.push(...strands(P.subtract(F, { insert: false, trace: false }) as Item).map((q, i) => asPath(p, q, i === 0)))
+      continue
+    }
+    out.push(p)
+  }
+  return [...out, { ...f, cmds: toCmds(F) }]
+}
+
+/** A hairline band along a stroke, for cutting fills where a line crosses them. */
+function band(T: paper.Path, width = 0.02): Item {
+  const flat = T.clone({ insert: false })
+  flat.flatten(0.25)
+  return toPaper(brushCmds(flat.segments.map((s) => ({ x: s.point.x, y: s.point.y })), width, 0))
+}
+
+function addStroke(list: Path[], s: Path): Path[] {
+  const T = toPaper(s.cmds)
+  const tCuts: number[] = []
+  const out: Path[] = []
+  for (const p of list) {
+    const P = toPaper(p.cmds)
+    if (!touches(T, P)) {
+      out.push(p)
+      continue
+    }
+    if (p.stroke) {
+      // lines split each other where they cross
+      const own: number[] = []
+      for (const x of P.getIntersections(T)) {
+        own.push(x.offset)
+        tCuts.push(x.intersection.offset)
+      }
+      out.push(...(own.length ? strands(P).flatMap((q) => splitAt(q, [...own])) : strands(P)).map((q, i) => asPath(p, q, i === 0)))
+      continue
+    }
+    if (p.fill && T instanceof paper.Path && !T.closed && P.getIntersections(T).length >= 2) {
+      // a line right across a fill divides it
+      const parts = pieces(P.subtract(band(T), { insert: false }) as Item)
+      if (parts.length > 1) {
+        out.push(...parts.map((q, i) => asPath(p, q, i === 0)))
+        continue
+      }
+    }
+    out.push(p)
+  }
+  const mine = strands(T).flatMap((q) => splitAt(q, [...tCuts]))
+  return [...out, ...mine.map((q, i) => asPath(s, q, i === 0))]
+}
+
+/**
+ * Adds newly drawn raw paths to the existing ones, merging them as Flash does. Fills are placed
+ * before lines, so a shape's own outline is never erased by its own fill.
+ */
+export function mergeAdd(existing: Path[], added: Path[]): Path[] {
+  let list = existing
+  for (const a of added) if (a.fill) list = addFill(list, a)
+  for (const a of added) if (a.stroke && !a.fill) list = addStroke(list, a)
+  // fills always sit beneath lines, as in Flash
+  return [...list.filter((p) => p.fill), ...list.filter((p) => !p.fill)]
+}
+
+/** Removes the area `cmds` from fills and lines (the Eraser). */
+export function eraseArea(list: Path[], cmds: Cmd[]): Path[] {
+  const A = toPaper(cmds)
+  return list.flatMap((p) => {
+    const P = toPaper(p.cmds)
+    if (!touches(A, P)) return [p]
+    const left = p.fill ? pieces(P.subtract(A, { insert: false }) as Item) : strands(P.subtract(A, { insert: false, trace: false }) as Item)
+    return left.map((q, i) => asPath(p, q, i === 0))
+  })
+}
+
+/**
+ * The area enclosed by lines around `pt`, for the Paint Bucket: everything except the lines,
+ * split into regions; the one under the point, unless it is the open area outside them all.
+ */
+export function regionAt(list: Path[], pt: Point): Cmd[] | null {
+  const lines = list.filter((p) => p.stroke).map((p) => toPaper(p.cmds))
+  if (!lines.length) return null
+  // walls a little thicker than a hairline so their joins overlap cleanly; the lines drawn on top hide the gap
+  let walls: Item = band(strands(lines[0])[0], 0.2)
+  for (const l of lines) for (const s of strands(l)) walls = walls.unite(band(s, 0.2), { insert: false }) as Item
+  const box = walls.bounds.expand(20)
+  const room = new paper.Path.Rectangle({ rectangle: box, insert: false })
+  const at = new paper.Point(pt.x, pt.y)
+  // the smallest piece around the point (containment tests can count a piece's holes as inside)
+  const hit = pieces(room.subtract(walls, { insert: false }) as Item)
+    .filter((q) => q.contains(at))
+    .sort((a, b) => a.bounds.area - b.bounds.area)[0]
+  // the piece touching the outer box is outside every line
+  if (!hit || hit.bounds.width >= box.width - 1e-3) return null
+  return toCmds(hit)
+}
+
+/** Raw paths connected to `id` through shared end points or a shared border (double-click select). */
+export function connected(list: Path[], id: string): Set<string> {
+  const near = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 0.05
+  const ends = (p: Path) => {
+    const pts: Point[] = []
+    for (const c of p.cmds) if (c[0] !== 'Z') pts.push({ x: c[c.length - 2] as number, y: c[c.length - 1] as number })
+    return pts
+  }
+  const geo = new Map(list.map((p) => [p.id, toPaper(p.cmds)]))
+  const linked = (a: Path, b: Path) => {
+    if (a.stroke && b.stroke) {
+      const ea = ends(a), eb = ends(b)
+      return [ea[0], ea.at(-1)!].some((x) => [eb[0], eb.at(-1)!].some((y) => near(x, y)))
+    }
+    // a line borders a fill if its points lie on the fill's outline
+    const [line, fill] = a.stroke ? [a, b] : [b, a]
+    if (!line.stroke || !fill.fill) return false
+    const F = geo.get(fill.id)!
+    return ends(line).every((q) => F.getNearestPoint(new paper.Point(q.x, q.y)).getDistance(new paper.Point(q.x, q.y)) < 0.05)
+  }
+  const seen = new Set([id])
+  const queue = list.filter((p) => p.id === id)
+  while (queue.length) {
+    const a = queue.pop()!
+    // spread along lines only: a fill's neighbours share its lines but are not part of it
+    for (const b of list) if (!seen.has(b.id) && b.stroke && linked(a, b)) seen.add(b.id), queue.push(b)
+  }
+  return seen
+}
+
+/**
+ * Cuts raw paths along the outline `cmds` (a marquee or lasso), as selecting part of a shape in
+ * Flash does. Returns the new paths and the ids of the parts inside, which become the selection.
+ */
+export function cutOut(list: Path[], cmds: Cmd[]): { paths: Path[]; inside: Set<string> } {
+  const A = toPaper(cmds)
+  const inside = new Set<string>()
+  const paths = list.flatMap((p) => {
+    const P = toPaper(p.cmds)
+    if (!touches(A, P)) return [p]
+    const opts = { insert: false, trace: !!p.fill }
+    const split = (x: Item) => (p.fill ? pieces(x) : strands(x))
+    const ins = split(P.intersect(A, opts) as Item)
+    if (!ins.length) return [p]
+    const outs = split(P.subtract(A, opts) as Item)
+    if (!outs.length) return inside.add(p.id), [p] // wholly inside: unchanged
+    const kept = outs.map((q, i) => asPath(p, q, i === 0))
+    const cut = ins.map((q) => asPath(p, q, false))
+    cut.forEach((q) => inside.add(q.id))
+    return [...kept, ...cut]
+  })
+  return { paths, inside }
+}

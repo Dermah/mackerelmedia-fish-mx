@@ -105,3 +105,19 @@ test('gradient fills fit the shape, follow its transforms, and survive a save', 
   const d = setPaths(emptyDoc(), { scene: 0, layer: 0, frame: 0 }, [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 1, y: 1 }), fill: f }])
   expect(parseDoc(JSON.stringify(d))).toEqual(d)
 })
+
+test('bending a side bends the fill beside it; dragging a corner moves it everywhere', async () => {
+  const { bendSegment, moveVertex, rectCmds, lineCmds } = await import('./geom')
+  const side = { id: 's', cmds: lineCmds({ x: 0, y: 0 }, { x: 10, y: 0 }) }
+  const fill = { id: 'f', cmds: rectCmds({ x: 0, y: 0 }, { x: 10, y: 10 }) }
+  const [s, f] = bendSegment([side, fill], 's', 1, { x: 5, y: 0 }, { x: 5, y: -4 })
+  expect(s.cmds[1]).toEqual(['Q', 5, -8, 10, 0])
+  expect(f.cmds[1]).toEqual(['Q', 5, -8, 10, 0])
+  const bottom = { id: 'b', cmds: lineCmds({ x: 0, y: 10 }, { x: 10, y: 10 }) }
+  const [b2, f2] = bendSegment([bottom, fill], 'b', 1, { x: 5, y: 10 }, { x: 5, y: 14 })
+  expect(b2.cmds[1][0]).toBe('Q')
+  expect(f2.cmds.filter((c) => c[0] === 'Q').length).toBe(1) // matched the side running the other way
+  const [m1, m2] = moveVertex([side, fill], { x: 10, y: 0 }, 2, 3)
+  expect(m1.cmds[1]).toEqual(['L', 12, 3])
+  expect(m2.cmds[1]).toEqual(['L', 12, 3])
+})
