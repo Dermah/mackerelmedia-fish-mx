@@ -748,9 +748,18 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
     // Selected groups and instances: a thin box in the layer's colour.
     ctx.strokeStyle = layers.value[loc.value.layer]?.color ?? '#4f80ff'
     ctx.lineWidth = px
-    for (const item of items.value) {
-      const b = item.type !== 'shape' && sel.has(item.id) && itemBounds(doc.value, item)
-      if (b) ctx.strokeRect(b.x, b.y, b.w, b.h)
+    // the box turns and slants with the item, as in Flash; Free Transform draws its own box instead
+    for (const item of tool.value === 'freeTransform' ? [] : items.value) {
+      if (item.type === 'shape' || !sel.has(item.id)) continue
+      const b = itemBounds(doc.value, { ...item, matrix: identity } as Item)
+      if (!b) continue
+      ctx.beginPath()
+      for (const [hx, hy] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+        const p = apply(item.matrix, { x: b.x + hx * b.w, y: b.y + hy * b.h })
+        ctx.lineTo(p.x, p.y)
+      }
+      ctx.closePath()
+      ctx.stroke()
     }
     ctx.restore()
     const base = tool.value === 'freeTransform' && !off && frameOf()
