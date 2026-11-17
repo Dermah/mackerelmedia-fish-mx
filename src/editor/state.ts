@@ -5,7 +5,7 @@ import {
   emptyDoc, getItems, getPaths, parseDoc, setItems, setPaths, timelineOf,
   type Doc, type Group, type Instance, type Item, type Loc, type Path, type Point, type Rect,
 } from '../core/model'
-import { timelineLength } from '../core/timeline'
+import { type FrameRange, timelineLength } from '../core/timeline'
 
 export const tool = signal('arrow')
 // On-screen modifier keys for touch devices; tools read these alongside real key state.
@@ -103,6 +103,7 @@ export function setLoc(patch: { layer?: number; frame?: number }) {
     next.frame = Math.max(0, next.frame)
     if (next.layer === loc.value.layer && next.frame === loc.value.frame) return
     selection.value = new Set()
+    frameSel.value = null
     loc.value = next
   })
 }
@@ -186,6 +187,8 @@ export function editPaths(next: Path[], final = false) {
 
 /** The timeline cell was clicked last, so the Property inspector shows the frame, as in Flash. */
 export const frameFocus = signal(false)
+/** A block of selected frames; null means just the current frame (loc). */
+export const frameSel = signal<FrameRange | null>(null)
 export const selection = signal<Set<string>>(new Set()) // ids of paths and of whole items (groups, instances)
 export const marquee = signal<Rect | null>(null)
 /** The Lasso tool's trail while dragging, in container coordinates. */

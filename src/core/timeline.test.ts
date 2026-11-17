@@ -3,7 +3,7 @@ import { rectCmds } from './geom'
 import { emptyDoc, parseDoc, type Layer, type Loc, type Shape } from './model'
 
 const at: Loc = { scene: 0, layer: 0, frame: 0 }
-import { addLayer, clearKeyframe, deleteLayer, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
+import { addLayer, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
 
 const art = [{ type: 'shape' as const, id: 's', paths: [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 1, y: 1 }), fill: '#f00' }] }]
 const base: Layer = { ...emptyDoc().scenes[0].timeline.layers[0], keyframes: [{ index: 0, duration: 1, items: art }] }
@@ -94,4 +94,19 @@ test('moveFrame moves a keyframe, and copies an ordinary frame into a new keyfra
   // locked or missing target layers refuse the drop
   expect(moveFrame(updateLayer(d, at, 1, (x) => ({ ...x, locked: true })), at, 0, 0, 1, 3).scenes[0].timeline.layers[1].keyframes).toHaveLength(1)
   expect(moveFrame(d, at, 0, 0, 5, 3)).toBe(d)
+})
+
+test('frame ranges copy, paste, clear and move as blocks', () => {
+  const l = insertKeyframe(insertFrame(base, 9), 5, true) // art 0-4, blank 5-9
+  const d0 = emptyDoc()
+  const d = updateLayer(d0, at, 0, () => l)
+  const r = { l0: 0, l1: 0, f0: 2, f1: 6 }
+  const clip = copyFrames(d, at, r)
+  expect(shape(clip[0])).toEqual([[0, 3, 1], [3, 2, 0]])
+  expect((clip[0].keyframes[0].items[0] as Shape).paths[0].id).not.toBe('p') // a fresh copy of the pose
+  // pasted past the end: the gap extends the last span
+  expect(shape(pasteFrames(d, at, 0, 12, clip).scenes[0].timeline.layers[0])).toEqual([[0, 5, 1], [5, 7, 0], [12, 3, 1], [15, 2, 0]])
+  expect(shape(clearFrames(d, at, r).scenes[0].timeline.layers[0])).toEqual([[0, 2, 1], [2, 5, 0], [7, 3, 0]])
+  // drag frames 0-1 three frames right: they leave blanks behind and the art splits around them
+  expect(shape(moveFrames(d, at, { l0: 0, l1: 0, f0: 0, f1: 1 }, 0, 3).scenes[0].timeline.layers[0])).toEqual([[0, 2, 0], [2, 1, 1], [3, 2, 1], [5, 5, 0]])
 })

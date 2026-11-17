@@ -1,25 +1,28 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { hasArt } from '../core/items'
 import type { Doc, Layer } from '../core/model'
-import { moveFrame, moveLayer, setLayers, updateLayer } from '../core/timeline'
+import { moveFrame, moveFrames, moveLayer, setLayers, updateLayer, type FrameRange } from '../core/timeline'
 import { tweenEnd } from '../core/tween'
 import { Icon, type IconName } from './icons'
 import { showContext } from './MenuBar'
 import { Panel } from './Panel'
 import { actions } from './commands'
-import { commit, committed, doc, frameFocus, layers, loc, onion, setLoc, stop, totalFrames } from './state'
+import { commit, committed, doc, frameFocus, frameSel, layers, loc, onion, setLoc, stop, totalFrames } from './state'
 
 const cssPx = (el: Element, name: string) => parseFloat(getComputedStyle(el).getPropertyValue(name))
 const edit = (fn: (d: Doc) => Doc) => commit(fn(committed.value))
 const patchLayer = (i: number, patch: Partial<Layer>) => edit((d) => updateLayer(d, loc.value, i, (l) => ({ ...l, ...patch })))
 type Flag = 'visible' | 'locked' | 'outline'
+type Cell = { layer: number; frame: number }
+const span = (a: Cell, b: Cell): FrameRange => ({ l0: Math.min(a.layer, b.layer), l1: Math.max(a.layer, b.layer), f0: Math.min(a.frame, b.frame), f1: Math.max(a.frame, b.frame) })
+let mouseDown = false // a mouse press on the frames was handled on pointerdown, so its click is ignored
 // Header icons flip the whole column: on for every layer unless it already is.
 const toggleAll = (key: Flag) => {
   const on = !layers.value.every((l) => l[key])
   edit((d) => setLayers(d, loc.value, layers.value.map((l) => ({ ...l, [key]: on }))))
 }
 
-const frameMenu = ['Create Motion Tween', '-', 'Insert Frame', 'Remove Frames', '-', 'Insert Keyframe', 'Insert Blank Keyframe', 'Clear Keyframe']
+const frameMenu = ['Create Motion Tween', '-', 'Cut Frames', 'Copy Frames', 'Paste Frames', 'Clear Frames', 'Select All Frames', '-', 'Insert Frame', 'Remove Frames', '-', 'Insert Keyframe', 'Insert Blank Keyframe', 'Clear Keyframe']
 const layerMenu = ['Insert Layer', 'Delete Layer']
 
 const Btn = ({ icon, label, run, active }: { icon: IconName; label: string; run?: () => void; active?: boolean }) => (
@@ -36,7 +39,8 @@ export function Timeline() {
   const rows = useRef<HTMLDivElement>(null)
   const [renaming, setRenaming] = useState<number | null>(null)
   const [drop, setDrop] = useState<number | null>(null)
-  const [dropAt, setDropAt] = useState<{ layer: number; frame: number } | null>(null)
+  const [dropAt, setDropAt] = useState<Cell | null>(null) // how far the dragged block has moved
+  const r = frameSel.value ?? { l0: cur, l1: cur, f0: frame, f1: frame }
 
   const frameAt = (e: MouseEvent) => {
     const el = scroller.current!
@@ -44,6 +48,28 @@ export function Timeline() {
   }
   const scrub = (e: PointerEvent) => (stop(), setLoc({ frame: frameAt(e) }))
   const pick = (e: MouseEvent, layer: number) => (stop(), setLoc({ layer, frame: frameAt(e) }), (frameFocus.value = true))
+  const cellAt = (ev: PointerEvent): Cell => {
+    const el = scroller.current!
+    const y = ev.clientY - el.firstElementChild!.getBoundingClientRect().top - cssPx(el, '--ruler')
+    return { layer: Math.min(ls.length - 1, Math.max(0, Math.floor(y / cssPx(el, '--row')))), frame: frameAt(ev) }
+  }
+  // Mouse: drag across frames, or Shift-click, to select a block. (On touch a drag scrolls instead.)
+  const rowDown = (e: PointerEvent, layer: number) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || (e.target as Element).closest('.cell-sel')) return
+    mouseDown = true
+    const a = { layer, frame: frameAt(e) }
+    frameFocus.value = true
+    if (e.shiftKey) return (frameSel.value = span({ layer: cur, frame }, a))
+    stop()
+    setLoc(a)
+    const done = new AbortController()
+    addEventListener('pointermove', (ev) => {
+      const b = cellAt(ev)
+      frameSel.value = b.layer === a.layer && b.frame === a.frame ? null : span(a, b)
+    }, { signal: done.signal })
+    addEventListener('pointerup', () => done.abort(), { signal: done.signal })
+  }
+  const inRange = (layer: number, f: number) => layer >= r.l0 && layer <= r.l1 && f >= r.f0 && f <= r.f1
   const center = () => {
     const el = scroller.current!
     el.scrollLeft = frame * cssPx(el, '--fw') - el.clientWidth / 2
@@ -83,27 +109,30 @@ export function Timeline() {
     addEventListener('pointercancel', end)
   }
 
-  // Drag the selected frame to another frame or layer (select first, then drag, as in Flash).
+  // Drag the selected frames to another frame or layer (select first, then drag, as in Flash).
   // A long press that turns into the context menu cancels the drag.
-  const startFrameDrag = () => {
+  const startFrameDrag = (e: PointerEvent) => {
+    const start = cellAt(e), block = frameSel.value
+    mouseDown = e.pointerType === 'mouse' // its click must not reselect a single frame
     const done = new AbortController()
     const on = (type: string, fn: (ev: Event) => void) => addEventListener(type, fn, { signal: done.signal })
-    const target = (ev: PointerEvent) => {
-      const el = scroller.current!
-      const y = ev.clientY - el.firstElementChild!.getBoundingClientRect().top - cssPx(el, '--ruler')
-      return { layer: Math.min(ls.length - 1, Math.max(0, Math.floor(y / cssPx(el, '--row')))), frame: frameAt(ev) }
+    const shift = (ev: PointerEvent): Cell => {
+      const c = cellAt(ev)
+      return { layer: Math.min(ls.length - 1 - r.l1, Math.max(-r.l0, c.layer - start.layer)), frame: Math.max(-r.f0, c.frame - start.frame) }
     }
     const end = (ev: Event) => {
       done.abort()
       setDropAt(null)
       if (ev.type !== 'pointerup') return
-      const to = target(ev as PointerEvent)
-      if (to.layer === cur && to.frame === frame) return
+      const by = shift(ev as PointerEvent)
+      if (!by.layer && !by.frame) return
       stop()
-      edit((d) => moveFrame(d, loc.value, cur, frame, to.layer, to.frame))
-      setLoc(to)
+      // a single ordinary frame is copied, as Flash did; a block moves
+      edit((d) => (block ? moveFrames(d, loc.value, block, by.layer, by.frame) : moveFrame(d, loc.value, cur, frame, cur + by.layer, frame + by.frame)))
+      setLoc({ layer: cur + by.layer, frame: frame + by.frame })
+      if (block) frameSel.value = { l0: block.l0 + by.layer, l1: block.l1 + by.layer, f0: block.f0 + by.frame, f1: block.f1 + by.frame }
     }
-    on('pointermove', (ev) => setDropAt(target(ev as PointerEvent)))
+    on('pointermove', (ev) => setDropAt(shift(ev as PointerEvent)))
     for (const type of ['pointerup', 'pointercancel', 'contextmenu']) on(type, end)
   }
 
@@ -178,15 +207,24 @@ export function Timeline() {
                 <i class="playhead" style={`left:calc(${frame} * var(--fw))`} />
               </div>
               {ls.map((l, i) => (
-                <div class="tl-row" onClick={(e) => pick(e, i)} onContextMenu={(e) => (pick(e, i), showContext(e, frameMenu))}>
+                <div
+                  class="tl-row"
+                  onPointerDown={(e) => rowDown(e, i)}
+                  onClick={(e) => (mouseDown ? (mouseDown = false) : pick(e, i))}
+                  onContextMenu={(e) => (inRange(i, frameAt(e)) || pick(e, i), showContext(e, frameMenu))}
+                >
                   {l.keyframes.map((k) => (
                     <i
                       class={'span' + (hasArt(k.items) ? ' filled' : '') + (k.duration > 1 ? ' long' : '') + (k.tween ? (tweenEnd(l, k) ? ' tween' : ' tween broken') : '')}
                       style={`left:calc(${k.index} * var(--fw));width:calc(${k.duration} * var(--fw))`}
                     />
                   ))}
-                  {i === cur && <i class="cell-sel" style={`left:calc(${frame} * var(--fw))`} onPointerDown={startFrameDrag} />}
-                  {dropAt?.layer === i && !(i === cur && dropAt.frame === frame) && <i class="cell-drop" style={`left:calc(${dropAt.frame} * var(--fw))`} />}
+                  {i >= r.l0 && i <= r.l1 && (
+                    <i class="cell-sel" style={`left:calc(${r.f0} * var(--fw));width:calc(${r.f1 - r.f0 + 1} * var(--fw))`} onPointerDown={startFrameDrag} />
+                  )}
+                  {dropAt && (dropAt.layer || dropAt.frame) && i >= r.l0 + dropAt.layer && i <= r.l1 + dropAt.layer ? (
+                    <i class="cell-drop" style={`left:calc(${r.f0 + dropAt.frame} * var(--fw));width:calc(${r.f1 - r.f0 + 1} * var(--fw))`} />
+                  ) : null}
                 </div>
               ))}
               <i class="playhead-line" style={`left:calc(${frame} * var(--fw) + var(--fw) / 2 - 1px)`} />

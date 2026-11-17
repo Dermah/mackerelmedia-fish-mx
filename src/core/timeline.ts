@@ -132,3 +132,51 @@ export function createMotionTween(doc: Doc, at: Loc): Doc {
   )
   return setTween(doc, { ...at, frame: k.index }, keyframeAt(layersOf(doc, at)[at.layer], k.index)?.tween ?? defaultTween)
 }
+
+/** A block of frames: layers l0..l1 and frames f0..f1, inclusive. */
+export type FrameRange = { l0: number; l1: number; f0: number; f1: number }
+
+// Range edits work frame by frame: each frame knows the keyframe it shows and its frame number
+// there, then `rebuild` turns the frames back into keyframe spans.
+type Cell = { l: Layer; k: Keyframe; f: number }
+const cellsOf = (l: Layer): Cell[] => l.keyframes.flatMap((k) => Array.from({ length: k.duration }, (_, i) => ({ l, k, f: k.index + i })))
+function rebuild(l: Layer, cells: (Cell | undefined)[]): Layer {
+  const keyframes: Keyframe[] = []
+  let prev: Cell | undefined
+  for (let f = 0; f < cells.length; f++) {
+    // a gap (pasting past the end) extends the span before it, as F5 does
+    const c = cells[f] ?? (prev ? { ...prev, f: prev.f + 1 } : { l, k: { index: 0, duration: 0, items: [] }, f: 0 })
+    if (prev && c.k === prev.k && c.f === prev.f + 1) keyframes[keyframes.length - 1].duration++
+    // a span cut part-way starts a keyframe there showing the same pose, as F6 does
+    else keyframes.push({ ...c.k, index: f, duration: 1, items: c.f === c.k.index ? c.k.items : copyItems(itemsAt(c.l, c.k, c.f)) })
+    prev = c
+  }
+  return { ...l, keyframes }
+}
+
+/** The frames in `r`, one layer each, starting at frame 0 (shorter where a layer ends early). */
+export function copyFrames(doc: Doc, at: Loc, r: FrameRange): Layer[] {
+  return layersOf(doc, at).slice(r.l0, r.l1 + 1).map((l) => rebuild(l, cellsOf(l).slice(r.f0, r.f1 + 1)))
+}
+
+/** Writes `clip` over the frames from layer `l0`, frame `f0` on, replacing what was there. Locked layers are skipped. */
+export function pasteFrames(doc: Doc, at: Loc, l0: number, f0: number, clip: Layer[]): Doc {
+  return setLayers(doc, at, layersOf(doc, at).map((l, i) => {
+    const src = clip[i - l0]
+    if (!src || l.locked) return l
+    const cells: (Cell | undefined)[] = cellsOf(l)
+    const fresh = { ...src, keyframes: src.keyframes.map((k) => ({ ...k, items: copyItems(k.items) })) }
+    cellsOf(fresh).forEach((c, j) => (cells[f0 + j] = c))
+    return rebuild(l, cells)
+  }))
+}
+
+/** Clear Frames: the range becomes one blank keyframe per layer. */
+export const clearFrames = (doc: Doc, at: Loc, r: FrameRange): Doc =>
+  pasteFrames(doc, at, r.l0, r.f0, Array.from({ length: r.l1 - r.l0 + 1 }, () => newLayer('', r.f1 - r.f0 + 1)))
+
+/** Drags a block of frames by (dl layers, df frames): the frames left behind are cleared. */
+export function moveFrames(doc: Doc, at: Loc, r: FrameRange, dl: number, df: number): Doc {
+  const clip = copyFrames(doc, at, r)
+  return pasteFrames(clearFrames(doc, at, r), at, r.l0 + dl, r.f0 + df, clip)
+}

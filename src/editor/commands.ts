@@ -4,10 +4,10 @@ import { finishPen, penBusy } from './stageTools'
 import { publish, testing } from './TestMovie'
 import { translation } from '../core/matrix'
 import { emptyDoc, getItems, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
-import { addLayer, clearKeyframe, createMotionTween, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
+import { addLayer, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askSymbol } from './Dialog'
 import {
-  baseItems, basePaths, commit, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
+  baseItems, basePaths, commit, frameSel, layers, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool,
 } from './state'
 
@@ -51,6 +51,20 @@ const paste = (inPlace: boolean) => () => {
   const c = inPlace ? null : viewCentre()
   place(clip.items, c ? c.x - clip.box.x - clip.box.w / 2 : 0, c ? c.y - clip.box.y - clip.box.h / 2 : 0)
 }
+// Frames: the selected block, or just the current frame.
+let frameClip: Layer[] | null = null
+const frameRange = () => frameSel.value ?? { l0: loc.value.layer, l1: loc.value.layer, f0: loc.value.frame, f1: loc.value.frame }
+const copyFrameRange = () => (frameClip = copyFrames(committed.value, loc.value, frameRange()))
+const clearFrameRange = () => (stop(), commit(clearFrames(committed.value, loc.value, frameRange())))
+const pasteFrameRange = () => {
+  if (!frameClip) return
+  const { l0, f0 } = frameRange()
+  stop()
+  commit(pasteFrames(committed.value, loc.value, l0, f0, frameClip))
+  frameSel.value = { l0, f0, l1: Math.min(l0 + frameClip.length, layers.value.length) - 1, f1: f0 + Math.max(...frameClip.map(layerLength)) - 1 }
+}
+const selectAllFrames = () => (frameSel.value = { l0: 0, l1: layers.value.length - 1, f0: 0, f1: Math.max(0, totalFrames.value - 1) })
+
 const duplicate = () => selection.value.size && place(picked(), 10, 10)
 const nudge = (dx: number, dy: number) => selection.value.size && edit(transformSelection(baseItems.value, selection.value, translation(dx, dy)))
 
@@ -153,6 +167,11 @@ export const actions: Record<string, () => void> = {
   Paste: paste(false),
   'Paste in Place': paste(true),
   Duplicate: duplicate,
+  'Cut Frames': () => (copyFrameRange(), clearFrameRange()),
+  'Copy Frames': copyFrameRange,
+  'Paste Frames': pasteFrameRange,
+  'Clear Frames': clearFrameRange,
+  'Select All Frames': selectAllFrames,
   'Select All': selectAll,
   'Deselect All': deselect,
   Group: group,
@@ -218,6 +237,11 @@ addEventListener('keydown', (e) => {
     : ctrl && k === 'y' ? redo
     : ctrl && k === 's' ? save
     : ctrl && k === 'o' ? open
+    : ctrl && e.altKey && k === 'c' ? actions['Copy Frames']
+    : ctrl && e.altKey && k === 'x' ? actions['Cut Frames']
+    : ctrl && e.altKey && k === 'v' ? actions['Paste Frames']
+    : ctrl && e.altKey && k === 'a' ? actions['Select All Frames']
+    : e.altKey && k === 'backspace' ? actions['Clear Frames']
     : ctrl && k === 'a' ? (e.shiftKey ? deselect : selectAll)
     : ctrl && k === 'c' ? copy
     : ctrl && k === 'x' ? cut
