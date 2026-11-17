@@ -7,7 +7,7 @@ import { Icon, type IconName } from './icons'
 import { showContext } from './MenuBar'
 import { Panel } from './Panel'
 import { actions } from './commands'
-import { commit, committed, doc, frameFocus, frameSel, layers, loc, onion, setLoc, stop, totalFrames } from './state'
+import { commit, committed, doc, frameFocus, frameSel, onionRange, layers, loc, onion, setLoc, stop, totalFrames } from './state'
 
 const cssPx = (el: Element, name: string) => parseFloat(getComputedStyle(el).getPropertyValue(name))
 const edit = (fn: (d: Doc) => Doc) => commit(fn(committed.value))
@@ -25,8 +25,8 @@ const toggleAll = (key: Flag) => {
 const frameMenu = ['Create Motion Tween', '-', 'Cut Frames', 'Copy Frames', 'Paste Frames', 'Clear Frames', 'Select All Frames', '-', 'Insert Frame', 'Remove Frames', '-', 'Insert Keyframe', 'Insert Blank Keyframe', 'Clear Keyframe']
 const layerMenu = ['Insert Layer', 'Delete Layer']
 
-const Btn = ({ icon, label, run, active }: { icon: IconName; label: string; run?: () => void; active?: boolean }) => (
-  <button class={'tl-btn' + (active ? ' active' : '')} title={label} aria-label={label} aria-pressed={active} disabled={!run} onClick={run}>
+const Btn = ({ icon, label, run, active, onClick }: { icon: IconName; label: string; run?: () => void; active?: boolean; onClick?: (e: MouseEvent) => void }) => (
+  <button class={'tl-btn' + (active ? ' active' : '')} title={label} aria-label={label} aria-pressed={active} disabled={!run && !onClick} onClick={onClick ?? run}>
     <Icon name={icon} />
   </button>
 )
@@ -235,7 +235,9 @@ export function Timeline() {
             <Btn icon="onion" label="Onion Skin" active={onion.value === 'skin'} run={() => (onion.value = onion.value === 'skin' ? 'off' : 'skin')} />
             <Btn icon="onionOutline" label="Onion Skin Outlines" active={onion.value === 'outline'} run={() => (onion.value = onion.value === 'outline' ? 'off' : 'outline')} />
             <Btn icon="onionEdit" label="Edit Multiple Frames" />
-            <Btn icon="onionMarkers" label="Modify Onion Markers" />
+            <Btn icon="onionMarkers" label="Modify Onion Markers" onClick={(e) => showContext(e, ['Onion 2', 'Onion 5', 'Onion All'], {
+              'Onion 2': () => (onionRange.value = 2), 'Onion 5': () => (onionRange.value = 5), 'Onion All': () => (onionRange.value = Infinity),
+            })} />
             <span class="tl-stat" title="Current Frame">{frame + 1}</span>
             <span class="tl-stat wide" title="Frame Rate">{doc.value.fps.toFixed(1)} fps</span>
             <span class="tl-stat" title="Elapsed Time">{(frame / doc.value.fps).toFixed(1)}s</span>

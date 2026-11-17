@@ -154,6 +154,8 @@ export const canEdit = computed(() => {
 export const playing = signal(false)
 export const loopPlayback = signal(false)
 export const onion = signal<'off' | 'skin' | 'outline'>('off')
+/** How many frames either side onion skin shows (Modify Onion Markers); Infinity for all. */
+export const onionRange = signal(2)
 let timer = 0
 export function stop() {
   clearInterval(timer)

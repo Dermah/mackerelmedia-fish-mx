@@ -5,7 +5,7 @@ import type { Point } from '../core/model'
 import { apply, invert } from '../core/matrix'
 import { timelineOf } from '../core/model'
 import { drawItems, drawTimeline } from '../core/render'
-import { canEdit, frameFocus, viewOutlines, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { canEdit, frameFocus, viewOutlines, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, onionRange, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { fontCss } from '../core/text'
 import { scaleOf } from '../core/matrix'
 import { drawOverlay, finishText, pickLayer, selectAt, snapped, tools, transformCursor, arrowCursor, type ToolEvent } from './stageTools'
@@ -109,10 +109,11 @@ export function Stage() {
       if (l.groups?.length) drawItems(ctx, d, items.value, { moved, outline: viewOutlines.value })
       else if (timeline) {
         if (onion.value !== 'off' && !playing.value) {
-          // Onion skin: two frames either side of the playhead, fainter with distance.
-          for (const step of [-2, 2, -1, 1]) {
+          // Onion skin: frames either side of the playhead, fainter with distance, the farthest drawn first.
+          const n = Math.min(onionRange.value, totalFrames.value)
+          for (let dist = n; dist >= 1; dist--) for (const step of [-dist, dist]) {
             if (l.frame + step < 0 || l.frame + step >= totalFrames.value) continue
-            ctx.globalAlpha = Math.abs(step) === 1 ? 0.35 : 0.18
+            ctx.globalAlpha = 0.35 - (0.17 * (dist - 1)) / Math.max(1, n - 1)
             drawTimeline(ctx, d, timeline, l.frame + step, { outline: onion.value === 'outline' })
           }
           ctx.globalAlpha = 1
@@ -150,7 +151,7 @@ export function Stage() {
     // faster than a phone could flush it, which exhausted memory during drags.
     let queued = 0
     const stop = effect(() => {
-      void [view.value, doc.value, loc.value, selection.value, marquee.value, lasso.value, dragOffset.value, onion.value, playing.value, tool.value]
+      void [view.value, doc.value, loc.value, selection.value, marquee.value, lasso.value, dragOffset.value, onion.value, onionRange.value, playing.value, tool.value]
       queued ||= requestAnimationFrame(() => ((queued = 0), draw()))
     })
     return () => (resize.disconnect(), stop(), cancelAnimationFrame(queued))
