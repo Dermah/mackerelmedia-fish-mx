@@ -1,14 +1,15 @@
 import { arrange, breakApart, convertToSymbol, copyItems, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
 import { viewCentre } from './Stage'
+import { neighbours, smoothCmds, straightenCmds } from '../core/geom'
 import { finishPen, penBusy } from './stageTools'
 import { publish, testing } from './TestMovie'
 import { rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
-import { emptyDoc, getItems, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
+import { emptyDoc, getItems, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
 import { addLayer, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askDocument, askSymbol } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
-  tool, items, enterEdit,
+  tool, items, enterEdit, snapOn,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -94,6 +95,13 @@ const editable = () => {
   const sel = selection.value
   const i = sel.size === 1 ? items.value.find((i) => sel.has(i.id)) : null
   return i && (i.type === 'group' || i.type === 'instance') ? i : null
+}
+
+// Smooth / Straighten the selected raw drawing.
+const reshapeSel = (fn: (cmds: Cmd[], picked: Cmd[][]) => Cmd[]) => () => {
+  const sel = selection.value
+  const picked = basePaths.value.filter((p) => sel.has(p.id)).map((p) => p.cmds)
+  if (picked.length) edit(mapSelection(baseItems.value, sel, (p) => ({ ...p, cmds: fn(p.cmds, picked) }), (i) => i))
 }
 
 const duplicate = () => selection.value.size && place(picked(), 10, 10)
@@ -198,6 +206,9 @@ export const actions: Record<string, () => void> = {
   Paste: paste(false),
   'Paste in Place': paste(true),
   Duplicate: duplicate,
+  Smooth: reshapeSel((c, picked) => smoothCmds(c, neighbours(picked))),
+  Straighten: reshapeSel((c) => straightenCmds(c)),
+  'Snap to Objects': () => (snapOn.value = !snapOn.value),
   Scale: () => (tool.value = 'freeTransform'),
   'Rotate and Skew': () => (tool.value = 'freeTransform'),
   'Rotate 90° CW': turn((c) => rotateAbout(Math.PI / 2, c)),
@@ -266,6 +277,7 @@ export const checks: Record<string, () => boolean> = {
   'Loop Playback': () => loopPlayback.value,
   Outlines: () => viewOutlines.value,
   'Hide Edges': () => hideEdges.value,
+  'Snap to Objects': () => snapOn.value,
   'Hide Panels': () => hidePanels.value,
   Timeline: () => showTimeline.value && !hidePanels.value,
 }
@@ -291,6 +303,7 @@ addEventListener('keydown', (e) => {
     : ctrl && e.key === 'ArrowUp' ? actions[e.shiftKey ? 'Bring to Front' : 'Bring Forward']
     : ctrl && e.key === 'ArrowDown' ? actions[e.shiftKey ? 'Send to Back' : 'Send Backward']
     : ctrl && k === 'j' ? askDocument
+    : ctrl && e.shiftKey && e.code === 'Slash' ? actions['Snap to Objects']
     : ctrl && e.altKey && k === 't' ? () => (showTimeline.value = !showTimeline.value)
     : ctrl && (k === '=' || k === '+') ? actions['Zoom In']
     : ctrl && k === '-' ? actions['Zoom Out']

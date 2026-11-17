@@ -10,7 +10,7 @@ import { path2d } from '../core/render'
 import {
   baseItems, basePaths, brushSize, coarse, eraserSize, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
   lasso, marquee, parents, textEdit, textStyle, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
-  hideEdges,
+  hideEdges, snapOn,
 } from './state'
 
 /** Pointer position in the coordinates of the container being edited (`pt`) and in screen pixels. */
@@ -632,6 +632,18 @@ const freeTransform: StageTool = {
     live = identity
     arrow.cancel!()
   },
+}
+
+/** Snap to Objects: for the drawing tools, the nearest line or fill point within reach of `pt`. */
+export function snapped(pt: Point): Point {
+  if (!snapOn.value || !['line', 'oval', 'rect', 'pen'].includes(tool.value)) return pt
+  let best = pt, reach = 8 / pxScale()
+  for (const p of paths.value)
+    for (const { p: a } of anchorPoints(p.cmds)) {
+      const d = Math.hypot(a.x - pt.x, a.y - pt.y)
+      if (d < reach) (reach = d), (best = a)
+    }
+  return best
 }
 
 export const tools: Record<string, StageTool> = {

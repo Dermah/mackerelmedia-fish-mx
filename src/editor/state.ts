@@ -269,3 +269,6 @@ export function showAll() {
   const zoom = Math.min(20, (stageSize.w - 24) / r.w, (stageSize.h - 24) / r.h)
   view.value = { zoom, x: stageSize.w / 2 - (r.x + r.w / 2) * zoom, y: stageSize.h / 2 - (r.y + r.h / 2) * zoom }
 }
+
+/** Snap to Objects (the magnet): drawing tools snap to nearby points of existing lines and fills, on by default as in Flash. */
+export const snapOn = signal(true)

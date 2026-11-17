@@ -251,3 +251,101 @@ export function bendSegment<P extends { id: string; cmds: Cmd[] }>(paths: P[], i
     return hit ? { ...p, cmds: out } : p
   })
 }
+
+/** Straighten: each curve that bows out less than a quarter of its length becomes a straight line. */
+export function straightenCmds(cmds: Cmd[]): Cmd[] {
+  let at: Point | null = null, sub: Point | null = null
+  return cmds.map((c): Cmd => {
+    const from = at
+    if (c[0] === 'M') sub = { x: c[1], y: c[2] }
+    at = c[0] === 'Z' ? sub : end(c)
+    if (!from || (c[0] !== 'Q' && c[0] !== 'C')) return c
+    const e = end(c)!, len = Math.hypot(e.x - from.x, e.y - from.y) || 1
+    const off = (x: number, y: number) => Math.abs((e.x - from.x) * (y - from.y) - (e.y - from.y) * (x - from.x)) / len
+    // how far the curve itself strays from the chord, from its control points' distances
+    const bulge = c[0] === 'Q' ? off(c[1], c[2]) / 2 : 0.75 * Math.max(off(c[1], c[2]), off(c[3], c[4]))
+    return bulge < len / 4 ? ['L', e.x, e.y] : c
+  })
+}
+
+/**
+ * Smooth: each anchor that `around` gives two neighbours gets a smooth curve through it, its handles
+ * along the line between those neighbours (a Catmull-Rom curve). Neighbours are worked out across all
+ * the paths being smoothed, so lines that meet end to end smooth through the join, and a fill and the
+ * lines along its edge come out the same. Anchors with no pair (line ends, junctions) stay corners.
+ */
+export function smoothCmds(cmds: Cmd[], around: (p: Point) => [Point, Point] | null): Cmd[] {
+  const out: Cmd[] = []
+  for (const sub of subpaths(cmds)) {
+    const { start, segs, closed } = sub
+    const n = segs.length
+    // anchor j sits between segs[j - 1] (in) and segs[j] (out); an open path's ends have only one
+    for (let j = 0; j <= (closed ? n - 1 : n); j++) {
+      const into = closed ? segs[(j - 1 + n) % n] : segs[j - 1], from = segs[j]
+      const p = from ? from.a : into.b
+      const nb = around(p)
+      if (!nb) continue
+      let tx = nb[1].x - nb[0].x, ty = nb[1].y - nb[0].y
+      const prev = into ? into.a : null, next = from ? from.b : null
+      const dir = prev && next ? { x: next.x - prev.x, y: next.y - prev.y } : next ? { x: next.x - p.x, y: next.y - p.y } : { x: p.x - prev!.x, y: p.y - prev!.y }
+      if (tx * dir.x + ty * dir.y < 0) (tx = -tx), (ty = -ty)
+      const tl = Math.hypot(tx, ty) || 1
+      if (into) {
+        const l = Math.hypot(p.x - into.a.x, p.y - into.a.y) / 3
+        into.c2 = { x: p.x - (tx / tl) * l, y: p.y - (ty / tl) * l }
+      }
+      if (from) {
+        const l = Math.hypot(from.b.x - p.x, from.b.y - p.y) / 3
+        from.c1 = { x: p.x + (tx / tl) * l, y: p.y + (ty / tl) * l }
+      }
+    }
+    out.push(['M', start.x, start.y], ...segs.map((s): Cmd => ['C', s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.b.x, s.b.y]))
+    if (closed) out.push(['Z'])
+  }
+  return out
+}
+
+type Seg = { a: Point; c1: Point; c2: Point; b: Point }
+/** Splits a path into subpaths of cubic segments, with any implicit closing side made explicit. */
+function subpaths(cmds: Cmd[]): { start: Point; segs: Seg[]; closed: boolean }[] {
+  const third = (p: Point, q: Point) => ({ x: p.x + (q.x - p.x) / 3, y: p.y + (q.y - p.y) / 3 })
+  const line = (a: Point, b: Point): Seg => ({ a, c1: third(a, b), c2: third(b, a), b })
+  const out: { start: Point; segs: Seg[]; closed: boolean }[] = []
+  let at: Point = { x: 0, y: 0 }
+  for (const c of cmds) {
+    if (c[0] === 'M') {
+      at = { x: c[1], y: c[2] }
+      out.push({ start: at, segs: [], closed: false })
+      continue
+    }
+    const cur = out.at(-1)
+    if (!cur) continue
+    if (c[0] === 'Z') {
+      if (Math.hypot(at.x - cur.start.x, at.y - cur.start.y) > 1e-6) cur.segs.push(line(at, cur.start))
+      cur.closed = true
+      at = cur.start
+      continue
+    }
+    const b = end(c)!
+    if (c[0] === 'L') cur.segs.push(line(at, b))
+    else if (c[0] === 'Q') cur.segs.push({ a: at, c1: third(at, { x: 2 * c[1] - at.x, y: 2 * c[2] - at.y }), c2: third(b, { x: 2 * c[1] - b.x, y: 2 * c[2] - b.y }), b })
+    else cur.segs.push({ a: at, c1: { x: c[1], y: c[2] }, c2: { x: c[3], y: c[4] }, b })
+    at = b
+  }
+  return out.filter((s) => s.segs.length)
+}
+
+/** For Smooth: each anchor's neighbours across all of `paths`, when it has exactly two. */
+export function neighbours(paths: Cmd[][]): (p: Point) => [Point, Point] | null {
+  const key = (p: Point) => `${Math.round(p.x * 20)},${Math.round(p.y * 20)}`
+  const map = new Map<string, Map<string, Point>>()
+  const link = (a: Point, b: Point) => {
+    if (!map.has(key(a))) map.set(key(a), new Map())
+    map.get(key(a))!.set(key(b), b)
+  }
+  for (const cmds of paths) for (const sub of subpaths(cmds)) for (const s of sub.segs) link(s.a, s.b), link(s.b, s.a)
+  return (p) => {
+    const nb = [...(map.get(key(p))?.values() ?? [])]
+    return nb.length === 2 ? [nb[0], nb[1]] : null
+  }
+}

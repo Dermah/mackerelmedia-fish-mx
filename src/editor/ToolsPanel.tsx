@@ -1,6 +1,7 @@
 import { Icon, type IconName } from './icons'
+import { actions } from './commands'
 import { ColorButton } from './ColorButton'
-import { activeColor, brushSize, eraserSize, fillColor, mods, setColor, strokeColor, tool } from './state'
+import { snapOn, activeColor, brushSize, eraserSize, fillColor, mods, setColor, strokeColor, tool } from './state'
 
 type Tool = [id: IconName, name: string, key: string]
 
@@ -45,8 +46,8 @@ const ToolButton = ({ t: [id, name, key] }: { t: Tool }) => (
   </button>
 )
 
-const Flat = ({ icon, label, run }: { icon: IconName; label: string; run?: () => void }) => (
-  <button class="tool" title={label} aria-label={label} onClick={run}>
+const Flat = ({ icon, label, run, on }: { icon: IconName; label: string; run?: () => void; on?: boolean }) => (
+  <button class={'tool' + (on ? ' active' : '')} title={label} aria-label={label} aria-pressed={on} onClick={run}>
     <Icon name={icon} />
   </button>
 )
@@ -96,10 +97,10 @@ export function ToolsPanel() {
       <div class="tools-title">Options</div>
       {(tool.value === 'brush' || tool.value === 'eraser') && <SizeMenu size={tool.value === 'brush' ? brushSize : eraserSize} />}
       <div class="tool-grid">
-        <Flat icon="magnet" label="Snap to Objects" />
+        <Flat icon="magnet" label="Snap to Objects" on={snapOn.value} run={() => (snapOn.value = !snapOn.value)} />
         <span />
-        <Flat icon="smooth" label="Smooth" />
-        <Flat icon="straighten" label="Straighten" />
+        <Flat icon="smooth" label="Smooth" run={actions.Smooth} />
+        <Flat icon="straighten" label="Straighten" run={actions.Straighten} />
       </div>
       <div class="mods" role="group" aria-label="Modifier keys">
         <Mod k="shift" />

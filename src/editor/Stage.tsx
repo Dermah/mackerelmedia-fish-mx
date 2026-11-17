@@ -8,7 +8,7 @@ import { drawItems, drawTimeline } from '../core/render'
 import { canEdit, frameFocus, viewOutlines, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { fontCss } from '../core/text'
 import { scaleOf } from '../core/matrix'
-import { drawOverlay, finishText, pickLayer, selectAt, tools, transformCursor, arrowCursor, type ToolEvent } from './stageTools'
+import { drawOverlay, finishText, pickLayer, selectAt, snapped, tools, transformCursor, arrowCursor, type ToolEvent } from './stageTools'
 
 // Diagnostic readout for problems that only show on a real device: open the app with ?debug.
 const hud = location.search.includes('debug')
@@ -162,7 +162,7 @@ export function Stage() {
     const v = view.value
     return {
       screen,
-      pt: apply(invert(ctxMatrix.value), { x: (screen.x - v.x) / v.zoom, y: (screen.y - v.y) / v.zoom }),
+      pt: snapped(apply(invert(ctxMatrix.value), { x: (screen.x - v.x) / v.zoom, y: (screen.y - v.y) / v.zoom })),
       shift: e.shiftKey || mods.value.shift,
       alt: e.altKey || mods.value.alt,
       ctrl: e.ctrlKey || e.metaKey || mods.value.ctrl,
