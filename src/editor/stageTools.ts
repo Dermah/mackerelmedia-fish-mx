@@ -10,7 +10,7 @@ import { path2d } from '../core/render'
 import {
   baseItems, basePaths, brushSize, coarse, eraserSize, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
   lasso, marquee, parents, textEdit, textStyle, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
-  hideEdges, snapOn,
+  hideEdges, snapOn, floatPaths,
 } from './state'
 
 /** Pointer position in the coordinates of the container being edited (`pt`) and in screen pixels. */
@@ -415,7 +415,8 @@ function selectCut(cmds: Cmd[], sel: Set<string>) {
 function dropMoved(off: Point) {
   const sel = selection.value
   const moved = transformSelection(baseItems.value, sel, translation(off.x, off.y))
-  editItems(moved.map((i) => (i.type === 'shape' && i.paths.some((p) => sel.has(p.id)) ? { ...i, paths: mergeAdd(i.paths.filter((p) => !sel.has(p.id)), i.paths.filter((p) => sel.has(p.id))) } : i)), true)
+  editItems(moved, true)
+  floatPaths(sel) // merges with what it landed on once deselected
 }
 
 const arrow: StageTool = {
@@ -622,6 +623,7 @@ const freeTransform: StageTool = {
     const f = frameOf()
     if (dragged(e)) {
       commit(doc.value)
+      floatPaths(selection.value)
       if (f) kept = { r: f.r, F: multiply(live, f.F), sel: selection.value, doc: committed.value }
     } else revert()
     transform = null

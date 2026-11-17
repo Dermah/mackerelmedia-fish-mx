@@ -3,6 +3,7 @@ import { fillFor, isGradient, type Fill } from '../core/fill'
 import { identity, multiply, scaleOf, transformRect, translation } from '../core/matrix'
 import { itemBounds } from '../core/items'
 import { union } from '../core/geom'
+import { mergeAdd } from '../core/merge'
 import {
   emptyDoc, getItems, getPaths, parseDoc, setItems, setPaths, timelineOf,
   type Doc, type Group, type Instance, type Item, type Loc, type Path, type Point, type Rect,
@@ -274,3 +275,20 @@ export function showAll() {
 
 /** Snap to Objects (the magnet): drawing tools snap to nearby points of existing lines and fills, on by default as in Flash. */
 export const snapOn = signal(true)
+
+// Floating drawing: raw paths that were pasted, dragged or transformed sit on top without cutting
+// into anything until they are deselected, then merge with the drawing beneath, as in Flash.
+let float: { ids: Set<string>; loc: Loc } | null = null
+export function floatPaths(ids: Iterable<string>) {
+  const own = new Set([...ids].filter((id) => paths.value.some((p) => p.id === id)))
+  float = own.size ? { ids: own, loc: loc.value } : null
+}
+effect(() => {
+  const sel = selection.value
+  if (!float || [...float.ids].every((id) => sel.has(id))) return
+  const { ids, loc: at } = float
+  float = null
+  const list = getPaths(committed.value, at)
+  const top = list.filter((p) => ids.has(p.id))
+  if (top.length) commit(setPaths(committed.value, at, mergeAdd(list.filter((p) => !ids.has(p.id)), top)))
+})

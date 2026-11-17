@@ -13,7 +13,7 @@ import { addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyF
 import { askDocument, askLayer, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
-  tool, items, enterEdit, snapOn, textStyle,
+  tool, items, enterEdit, snapOn, textStyle, floatPaths,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -45,11 +45,11 @@ const place = (src: Item[], dx: number, dy: number) => {
   const ids = new Set(fresh.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
   const moved = transformSelection(fresh, ids, translation(dx, dy))
   const drawn = moved.flatMap((i) => (i.type === 'shape' ? i.paths : []))
-  // shortcut: pasted drawing isn't merged until it is next dragged; Flash merged it on deselect
   let d = drawn.length ? setPaths(committed.value, loc.value, [...basePaths.value, ...drawn]) : committed.value
   d = setItems(d, loc.value, [...getItems(d, loc.value)!, ...moved.filter((i) => i.type !== 'shape')])
   commit(d)
   selection.value = ids
+  floatPaths(ids) // pasted drawing merges with what's beneath once deselected
 }
 const paste = (inPlace: boolean) => () => {
   if (!clip) return
