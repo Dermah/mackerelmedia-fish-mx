@@ -134,3 +134,35 @@ export function brushCmds(raw: Point[], width: number, tol: number): Cmd[] {
   cmds.push(['Z'])
   return cmds
 }
+
+const end = (c: Cmd): Point | null => (c[0] === 'Z' ? null : { x: c[c.length - 2] as number, y: c[c.length - 1] as number })
+/** For a closed path whose last segment ends back on its start point, the index of that segment. */
+const closingTwin = (cmds: Cmd[]) => {
+  const last = cmds.length - 2, m = end(cmds[0]), e = cmds.at(-1)?.[0] === 'Z' ? end(cmds[last]) : null
+  return m && e && last > 0 && Math.hypot(m.x - e.x, m.y - e.y) < 1e-6 ? last : -1
+}
+
+/** The anchor points of a path (segment ends), with the command index each belongs to. */
+export function anchorPoints(cmds: Cmd[]): { i: number; p: Point }[] {
+  const twin = closingTwin(cmds)
+  return cmds.flatMap((c, i) => {
+    const p = end(c)
+    return p && i !== twin ? [{ i, p }] : []
+  })
+}
+
+/** Moves anchor `i` by (dx, dy), carrying the curve handles on either side of it, as the Subselection tool does. */
+export function moveAnchor(cmds: Cmd[], i: number, dx: number, dy: number): Cmd[] {
+  const twin = closingTwin(cmds)
+  const moved = new Set([i])
+  if (i === 0 && twin >= 0) moved.add(twin)
+  const out = cmds.map((c) => [...c] as (string | number)[])
+  const shift = (j: number, k: number) => ((out[j][k] = (out[j][k] as number) + dx), (out[j][k + 1] = (out[j][k + 1] as number) + dy))
+  for (const j of moved) {
+    const c = out[j]
+    shift(j, c.length - 2) // the point itself
+    if (c[0] === 'C') shift(j, 3) // its incoming handle
+    if (j !== twin && out[j + 1]?.[0] === 'C') shift(j + 1, 1) // its outgoing handle (the start point's covers the twin)
+  }
+  return out as Cmd[]
+}

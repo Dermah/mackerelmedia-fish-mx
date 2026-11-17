@@ -1,5 +1,5 @@
 import { effect } from '@preact/signals'
-import { bounds, brushCmds, contains, lineCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
+import { anchorPoints, bounds, brushCmds, contains, lineCmds, moveAnchor, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
 import { itemBounds, selectionBounds, transformSelection } from '../core/items'
 import { apply, invert, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
 import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect } from '../core/model'
@@ -285,6 +285,34 @@ const lassoTool: StageTool = {
   cancel: () => (lasso.value = null),
 }
 
+// Subselection: click a line or fill to show its points, drag a point to reshape it. A fill and its
+// outline share their geometry, so both follow the point.
+let grabbed: { cmds: Cmd[]; i: number } | null = null
+const subselect: StageTool = {
+  down(e) {
+    start = e
+    grabbed = null
+    const reach = touchReach() * 1.5
+    for (const p of paths.value)
+      if (selection.value.has(p.id))
+        for (const a of anchorPoints(p.cmds))
+          if (Math.hypot(e.pt.x - a.p.x, e.pt.y - a.p.y) < reach) return void (grabbed = { cmds: p.cmds, i: a.i })
+    const h = hitPart(e.pt)
+    selection.value = new Set(h ? [h.path.id] : [])
+  },
+  move(e) {
+    if (!grabbed || !dragged(e)) return
+    const { cmds, i } = grabbed
+    const next = moveAnchor(cmds, i, e.pt.x - start.pt.x, e.pt.y - start.pt.y)
+    editPaths(basePaths.value.map((p) => (sameShape(p, { ...p, cmds }) ? { ...p, cmds: next } : p)))
+  },
+  up(e) {
+    if (grabbed && dragged(e)) commit(doc.value)
+    grabbed = null
+  },
+  cancel: () => void (grabbed = null),
+}
+
 let mode: 'move' | 'marquee' | null = null
 let lastClick = { id: '', t: 0 }
 
@@ -436,6 +464,7 @@ export const tools: Record<string, StageTool> = {
   freeTransform,
   brush,
   pen,
+  subselect,
   dropper,
   eraser,
   lasso: lassoTool,
@@ -488,8 +517,21 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
     const pattern = hatchPattern(ctx)
     pattern.setTransform(ctx.getTransform().inverse())
     ctx.fillStyle = ctx.strokeStyle = pattern
+    const sub = tool.value === 'subselect'
     for (const p of paths.value) {
       if (!sel.has(p.id)) continue
+      if (sub) {
+        // Subselection shows the path's points rather than the dot texture.
+        const s = (coarse ? 8 : 5) * px
+        ctx.save()
+        ctx.strokeStyle = layers.value[loc.value.layer]?.color ?? '#4f80ff'
+        ctx.fillStyle = '#fff'
+        ctx.lineWidth = px
+        ctx.stroke(path2d(p.cmds))
+        for (const a of anchorPoints(p.cmds)) (ctx.fillRect(a.p.x - s / 2, a.p.y - s / 2, s, s), ctx.strokeRect(a.p.x - s / 2, a.p.y - s / 2, s, s))
+        ctx.restore()
+        continue
+      }
       if (p.fill) ctx.fill(path2d(p.cmds), 'evenodd')
       if (p.stroke) {
         ctx.lineWidth = p.stroke.width + 2 * px

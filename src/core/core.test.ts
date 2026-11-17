@@ -81,3 +81,15 @@ test('brushCmds closes a band of the right width around the stroke', async () =>
   expect(b.x + b.w).toBeGreaterThan(104)
   expect(brushCmds([{ x: 3, y: 3 }], 10, 0.5).at(-1)).toEqual(['Z']) // a dab is a dot
 })
+
+test('anchorPoints skips the closing duplicate; moveAnchor carries handles and the closing twin', async () => {
+  const { anchorPoints, moveAnchor, ovalCmds, rectCmds } = await import('./geom')
+  expect(anchorPoints(rectCmds({ x: 0, y: 0 }, { x: 10, y: 10 })).length).toBe(4)
+  const oval = ovalCmds({ x: 0, y: 0 }, { x: 10, y: 10 })
+  expect(anchorPoints(oval).map((a) => a.i)).toEqual([0, 1, 2, 3])
+  const m = moveAnchor(oval, 0, 5, 0)
+  expect(m[0]).toEqual(['M', 15, 5])
+  expect(m[4].slice(5)).toEqual([15, 5]) // closing segment still meets the start
+  expect(m[1][1]).toBe((oval[1][1] as number) + 5) // outgoing handle followed
+  expect(m[4][3]).toBe((oval[4][3] as number) + 5) // incoming handle of the closing segment followed
+})
