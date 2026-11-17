@@ -2,8 +2,8 @@ import { showContext } from './MenuBar'
 import { askDocument } from './Dialog'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { itemBounds, selectionBounds, symbolUses, wouldNest } from '../core/items'
-import { identity, translation } from '../core/matrix'
+import { itemBounds, selectionBounds, symbolUses, transformSelection, wouldNest } from '../core/items'
+import { identity, scaleAbout, translation } from '../core/matrix'
 import { newId } from '../core/model'
 import { drawTimeline } from '../core/render'
 import { actions, duplicateSymbol, swapSymbol } from './commands'
@@ -24,6 +24,16 @@ import { activeColor, baseItems, canEdit, commit, committed, doc, editItems, edi
 
 const drawingTools: Record<string, string> = { line: 'Line', oval: 'Oval', rect: 'Rectangle', pencil: 'Pencil' }
 const n = (v: number) => String(Math.round(v * 10) / 10)
+/** Typing into W, H, X or Y (field `i`) resizes or moves the selection from its top-left corner, as Flash did. */
+function resizeTo(i: number, v: number, field: HTMLInputElement) {
+  const box = selectionBounds(committed.value, baseItems.value, selection.value)
+  const size = i < 2 && box && (i ? box.h : box.w)
+  // a size needs something to scale (a level line has no height) and must stay positive
+  if (!box || !Number.isFinite(v) || (i < 2 && (!size || v <= 0))) return (field.value = box ? n([box.w, box.h, box.x, box.y][i]) : '')
+  const corner = { x: box.x, y: box.y }
+  const m = i === 0 ? scaleAbout(v / box.w, 1, corner) : i === 1 ? scaleAbout(1, v / box.h, corner) : i === 2 ? translation(v - box.x, 0) : translation(0, v - box.y)
+  editItems(transformSelection(baseItems.value, selection.value, m), true)
+}
 
 // Context-sensitive, like the original: document, drawing tool, or selected shape.
 // Frame properties: shown after clicking the timeline. Label and sound fields wait for later milestones.
@@ -183,7 +193,9 @@ function Properties() {
         {showFill ? <ColorButton which="fill" icon="paintBucket" /> : showStroke && <span />}
         {showStroke && <span />}
         {box && ['W', 'H', 'X', 'Y'].map((k, i) => (
-          <label>{k}: <input class="field" value={n([box.w, box.h, box.x, box.y][i])} size={6} readOnly /></label>
+          <label>{k}: <input class="field" aria-label={k} value={n([box.w, box.h, box.x, box.y][i])} size={6}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            onChange={(e) => resizeTo(i, +e.currentTarget.value, e.currentTarget)} /></label>
         ))}
       </div>
       {only?.type === 'instance' && <ColorEffectFields inst={only} />}
