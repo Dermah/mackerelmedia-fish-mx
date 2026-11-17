@@ -1,10 +1,10 @@
-import { bounds, contains, lineCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
+import { bounds, brushCmds, contains, lineCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
 import { itemBounds, selectionBounds, transformSelection } from '../core/items'
 import { apply, invert, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
 import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect } from '../core/model'
 import { path2d } from '../core/render'
 import {
-  baseItems, basePaths, coarse, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
+  baseItems, basePaths, brushSize, coarse, eraserSize, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
   lasso, marquee, parents, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
 } from './state'
 
@@ -62,6 +62,21 @@ const pencil: StageTool = {
   up() {
     if (!stroke()) return
     editPaths([...basePaths.value, { id: newId(), cmds: pencilCmds(pts, 1.5 / pxScale()), stroke: stroke() }], true)
+  },
+}
+
+// Brush: paints a filled band in the fill colour.
+const brush: StageTool = {
+  down(e) {
+    pts = [e.pt]
+    brush.move!(e)
+  },
+  move(e) {
+    if (pts.at(-1) !== e.pt) pts.push(e.pt)
+    if (fillColor.value) editPaths([...basePaths.value, { id: 'draft', cmds: brushCmds(pts, brushSize.value / pxScale(), 1 / pxScale()), fill: fillColor.value }])
+  },
+  up() {
+    if (fillColor.value) editPaths([...basePaths.value, { id: newId(), cmds: brushCmds(pts, brushSize.value / pxScale(), 1.5 / pxScale()), fill: fillColor.value }], true)
   },
 }
 
@@ -165,14 +180,14 @@ const inkBottle: StageTool = {
 
 // Eraser: rubs out the raw lines and fills it passes over.
 // shortcut: removes whole fills and lines rather than cutting into them; real erasing needs merge drawing (v0.6).
-const eraserSize = () => (coarse ? 24 : 10) / pxScale()
+const eraseReach = () => eraserSize.value / pxScale()
 const eraser: StageTool = {
   down(e) {
     start = e
     eraser.move!(e)
   },
   move(e) {
-    const left = paths.value.filter((p) => !hitPath(p, e.pt, eraserSize()))
+    const left = paths.value.filter((p) => !hitPath(p, e.pt, eraseReach()))
     if (left.length !== paths.value.length) editPaths(left)
   },
   up: () => (doc.value !== committed.value ? commit(doc.value) : undefined),
@@ -355,6 +370,7 @@ const freeTransform: StageTool = {
 export const tools: Record<string, StageTool> = {
   arrow,
   freeTransform,
+  brush,
   dropper,
   eraser,
   lasso: lassoTool,

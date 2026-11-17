@@ -89,3 +89,48 @@ export function snapSquare(a: Point, b: Point): Point {
   const s = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))
   return { x: a.x + Math.sign(b.x - a.x || 1) * s, y: a.y + Math.sign(b.y - a.y || 1) * s }
 }
+
+/**
+ * A brush stroke: the outline of a round-ended band `width` wide along the (simplified) points,
+ * as one closed fill path. Sides are smoothed like the pencil; the ends are half circles.
+ */
+export function brushCmds(raw: Point[], width: number, tol: number): Cmd[] {
+  const pts = simplify(raw, tol)
+  const r = width / 2
+  if (pts.length < 2 || Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) < 1e-6 && pts.length === 2) {
+    const c = pts[0]
+    return ovalCmds({ x: c.x - r, y: c.y - r }, { x: c.x + r, y: c.y + r })
+  }
+  // normal at each point: averaged from its neighbouring segments
+  const normal = (i: number) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+    return { x: -(b.y - a.y) / len, y: (b.x - a.x) / len }
+  }
+  const left = pts.map((p, i) => ({ x: p.x + normal(i).x * r, y: p.y + normal(i).y * r }))
+  const right = pts.map((p, i) => ({ x: p.x - normal(i).x * r, y: p.y - normal(i).y * r })).reverse()
+  const side = (s: Point[], cmds: Cmd[]) => {
+    for (let i = 1; i < s.length - 1; i++) cmds.push(['Q', s[i].x, s[i].y, (s[i].x + s[i + 1].x) / 2, (s[i].y + s[i + 1].y) / 2])
+    cmds.push(['L', s[s.length - 1].x, s[s.length - 1].y])
+  }
+  // half circle from `a` round `c` to the opposite point, bulging away from the stroke
+  const cap = (c: Point, a: Point, out: Point, cmds: Cmd[]) => {
+    const k = 0.5522847498
+    const tip = { x: c.x + out.x * r, y: c.y + out.y * r }
+    const b = { x: 2 * c.x - a.x, y: 2 * c.y - a.y }
+    cmds.push(['C', a.x + out.x * r * k, a.y + out.y * r * k, tip.x + (a.x - c.x) * k, tip.y + (a.y - c.y) * k, tip.x, tip.y])
+    cmds.push(['C', tip.x + (b.x - c.x) * k, tip.y + (b.y - c.y) * k, b.x + out.x * r * k, b.y + out.y * r * k, b.x, b.y])
+  }
+  const dir = (a: Point, b: Point) => {
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+    return { x: (b.x - a.x) / len, y: (b.y - a.y) / len }
+  }
+  const n = pts.length - 1
+  const cmds: Cmd[] = [['M', left[0].x, left[0].y]]
+  side(left, cmds)
+  cap(pts[n], left[n], dir(pts[n - 1], pts[n]), cmds)
+  side(right, cmds)
+  cap(pts[0], right[n], dir(pts[1], pts[0]), cmds)
+  cmds.push(['Z'])
+  return cmds
+}

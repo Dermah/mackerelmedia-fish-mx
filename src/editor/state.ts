@@ -219,6 +219,9 @@ export const refit = () => (!fit || fit.view === view.value) && showFrame(fit?.z
 export const strokeColor = signal<string | null>('#000000')
 export const fillColor = signal<string | null>('#0066cc')
 export const strokeWidth = signal(1)
+/** Brush and Eraser sizes in screen pixels, as Flash's size menus were (they don't change with zoom). */
+export const brushSize = signal(8)
+export const eraserSize = signal(10)
 export const activeColor = signal<'stroke' | 'fill'>('fill') // which one the swatch panels edit
 
 const editSelected = (fn: (p: Path) => Path) => {

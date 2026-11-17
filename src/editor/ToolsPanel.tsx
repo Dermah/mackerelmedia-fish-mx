@@ -1,6 +1,6 @@
 import { Icon, type IconName } from './icons'
 import { ColorButton } from './ColorButton'
-import { activeColor, fillColor, mods, setColor, strokeColor, tool } from './state'
+import { activeColor, brushSize, eraserSize, fillColor, mods, setColor, strokeColor, tool } from './state'
 
 type Tool = [id: IconName, name: string, key: string]
 
@@ -69,6 +69,13 @@ const Mod = ({ k }: { k: 'shift' | 'alt' | 'ctrl' }) => (
   </button>
 )
 
+const sizes = [1, 2, 4, 6, 8, 10, 14, 18, 25, 35]
+const SizeMenu = ({ size }: { size: typeof brushSize }) => (
+  <select class="field tool-size" aria-label={tool.value === 'brush' ? 'Brush size' : 'Eraser size'} value={size.value} onChange={(e) => (size.value = +e.currentTarget.value)}>
+    {sizes.map((s) => <option value={s}>{s} px</option>)}
+  </select>
+)
+
 export function ToolsPanel() {
   return (
     <aside class="tools">
@@ -87,6 +94,7 @@ export function ToolsPanel() {
         </div>
       </div>
       <div class="tools-title">Options</div>
+      {(tool.value === 'brush' || tool.value === 'eraser') && <SizeMenu size={tool.value === 'brush' ? brushSize : eraserSize} />}
       <div class="tool-grid">
         <Flat icon="magnet" label="Snap to Objects" />
         <span />

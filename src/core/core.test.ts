@@ -71,3 +71,13 @@ test('parseDoc round-trips a saved document and rejects damaged ones', () => {
   expect(() => parseDoc(JSON.stringify(d).replace('["Z"]', '["Z",1]'))).toThrow(/command/)
   expect(() => parseDoc(JSON.stringify(d).replace('"M",', '"X",'))).toThrow(/command/)
 })
+
+test('brushCmds closes a band of the right width around the stroke', async () => {
+  const { brushCmds, bounds } = await import('./geom')
+  const b = bounds(brushCmds([{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 100, y: 0 }], 10, 0.5))
+  expect(b.y).toBeCloseTo(-5)
+  expect(b.h).toBeCloseTo(10)
+  expect(b.x).toBeLessThan(-4) // round end caps reach past the ends
+  expect(b.x + b.w).toBeGreaterThan(104)
+  expect(brushCmds([{ x: 3, y: 3 }], 10, 0.5).at(-1)).toEqual(['Z']) // a dab is a dot
+})
