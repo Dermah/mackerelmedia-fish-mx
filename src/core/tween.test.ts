@@ -59,3 +59,20 @@ test('editing mid-tween splits a tweening keyframe there; F6 mid-tween keeps the
   close(g.matrix, translation(10, 0))
   expect(layer(setTween(d, at)).keyframes[0].tween).toBeUndefined()
 })
+
+test('colour effects become transforms, compose, and fade along a tween', async () => {
+  const { effectTransform, transformColor, combine } = await import('./color')
+  expect(transformColor(effectTransform({ kind: 'brightness', amount: 100 }), '#336699')).toBe('rgba(255,255,255,1)')
+  expect(transformColor(effectTransform({ kind: 'brightness', amount: -50 }), '#808080')).toBe('rgba(64,64,64,1)')
+  expect(transformColor(effectTransform({ kind: 'tint', color: '#ff0000', amount: 50 }), '#000000')).toBe('rgba(128,0,0,1)')
+  const half = effectTransform({ kind: 'alpha', amount: 50 })
+  expect(transformColor(combine(half, half), '#000000')).toBe('rgba(0,0,0,0.25)')
+  let d = emptyDoc()
+  d = { ...d, library: { s: { id: 's', name: 'S', kind: 'graphic', timeline: { layers: [] } } } }
+  d = updateLayer(d, at, 0, (l) => insertFrame(l, 2))
+  d = setItems(d, at, [{ type: 'instance', id: 'i', symbolId: 's', matrix: translation(0, 0) }])
+  d = createMotionTween(d, at)
+  d = setItems(d, { ...at, frame: 2 }, [{ type: 'instance', id: 'i', symbolId: 's', matrix: translation(0, 0), effect: { kind: 'alpha', amount: 0 } }])
+  const mid = itemsAt(layer(d), layer(d).keyframes[0], 1)[0] as Instance
+  expect(mid.effect?.kind === 'advanced' && mid.effect.ct[3]).toBeCloseTo(0.5)
+})

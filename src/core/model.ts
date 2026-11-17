@@ -1,4 +1,5 @@
 // The document model: plain JSON, immutable, saved as a .fish file.
+import type { ColorEffect } from './color'
 import type { Matrix } from './matrix'
 import { itemsAt, type Tween } from './tween'
 
@@ -22,7 +23,7 @@ export type Shape = { type: 'shape'; id: string; paths: Path[] }
 /** Items held together and transformed as one; its contents are in the group's own coordinates. */
 export type Group = { type: 'group'; id: string; matrix: Matrix; items: Item[] }
 /** A placed copy of a library symbol. Graphic instances play in step with their parent timeline. */
-export type Instance = { type: 'instance'; id: string; symbolId: string; matrix: Matrix; firstFrame?: number }
+export type Instance = { type: 'instance'; id: string; symbolId: string; matrix: Matrix; firstFrame?: number; effect?: ColorEffect }
 export type Item = Shape | Group | Instance // grows: Text | Bitmap
 
 export type SymbolKind = 'graphic' | 'movieclip' | 'button'
@@ -168,6 +169,9 @@ export function parseDoc(text: string): Doc {
       if (item.type === 'group') checkItems(item.items, depth + 1)
       else if (item.type === 'instance') {
         if (!Object.hasOwn(library, item.symbolId)) bad('instance of a missing symbol')
+        const e = item.effect
+        const hex = (c: unknown) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
+        if (e !== undefined && !(['brightness', 'alpha'].includes(e?.kind) ? num(e.amount) : e?.kind === 'tint' ? num(e.amount) && hex(e.color) : e?.kind === 'advanced' && Array.isArray(e.ct) && e.ct.length === 8 && e.ct.every(num))) bad('bad colour effect')
       } else bad('unknown item type')
     }
   }

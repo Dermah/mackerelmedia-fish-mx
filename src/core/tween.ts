@@ -1,3 +1,4 @@
+import { effectTransform, isNoColor, lerpTransform } from './color'
 import type { Matrix } from './matrix'
 import type { Item, Keyframe, Layer } from './model'
 
@@ -77,6 +78,11 @@ export function itemsAt(layer: Layer, k: Keyframe, frame: number): Item[] {
   const ends = pairs(k.items, end.items)
   return k.items.map((i) => {
     const to = ends.get(i)
-    return to && i.type !== 'shape' ? { ...i, matrix: tweenMatrix(i.matrix, to.matrix, t, k.tween!) } : i
+    if (!to || i.type === 'shape') return i
+    const moved = { ...i, matrix: tweenMatrix(i.matrix, to.matrix, t, k.tween!) }
+    if (i.type !== 'instance' || to.type !== 'instance') return moved
+    // Colour effects fade between the two keyframes' settings.
+    const ct = lerpTransform(effectTransform(i.effect), effectTransform(to.effect), t)
+    return isNoColor(ct) ? moved : { ...moved, effect: { kind: 'advanced' as const, ct } }
   })
 }

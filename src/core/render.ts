@@ -1,6 +1,7 @@
 import { keyframeAt, type Cmd, type Doc, type Instance, type Item, type Path, type Sym, type Timeline } from './model'
 import { timelineLength } from './timeline'
 import { itemsAt } from './tween'
+import { combine, effectTransform, isNoColor, transformColor, type ColorTransform } from './color'
 
 // Paths are immutable, so a built Path2D can be cached against the command array.
 const cache = new WeakMap<Cmd[], Path2D>()
@@ -22,7 +23,8 @@ export function path2d(cmds: Cmd[]): Path2D {
 }
 
 /** Draws a path. With `outline`, draws only its edge as a hairline in that colour (layer outline mode). */
-export function drawPath(ctx: CanvasRenderingContext2D, path: Path, outline?: string) {
+export function drawPath(ctx: CanvasRenderingContext2D, path: Path, outline?: string, ct?: ColorTransform) {
+  const paint = (c: string) => (ct ? transformColor(ct, c) : c)
   const p = path2d(path.cmds)
   if (outline) {
     const t = ctx.getTransform()
@@ -32,11 +34,11 @@ export function drawPath(ctx: CanvasRenderingContext2D, path: Path, outline?: st
     return
   }
   if (path.fill) {
-    ctx.fillStyle = path.fill
+    ctx.fillStyle = paint(path.fill)
     ctx.fill(p, 'evenodd')
   }
   if (path.stroke) {
-    ctx.strokeStyle = path.stroke.color
+    ctx.strokeStyle = paint(path.stroke.color)
     ctx.lineWidth = path.stroke.width
     ctx.lineCap = ctx.lineJoin = 'round'
     ctx.stroke(p)
@@ -50,6 +52,8 @@ export type DrawOptions = {
   outline?: boolean
   /** Outline colour inherited from the layer being drawn. */
   color?: string
+  /** Colour effect inherited from enclosing instances. */
+  ct?: ColorTransform
 }
 
 /** Which frame of a symbol an instance shows when its parent keyframe has been showing for `local` frames. */
@@ -68,7 +72,7 @@ export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[]
   }
   for (const item of items) {
     if (item.type === 'shape') {
-      for (const p of item.paths) shifted(p.id, () => drawPath(ctx, p, opts.color))
+      for (const p of item.paths) shifted(p.id, () => drawPath(ctx, p, opts.color, opts.ct))
       continue
     }
     shifted(item.id, () => {
@@ -78,7 +82,9 @@ export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[]
       else {
         const sym = doc.library[item.symbolId]
         // depth guard: a damaged file could have a symbol that contains itself
-        if (sym && depth < 12) drawTimeline(ctx, doc, sym.timeline, symbolFrame(sym, item, local), opts, depth + 1)
+        const own = effectTransform(item.effect)
+        const ct = isNoColor(own) ? opts.ct : opts.ct ? combine(opts.ct, own) : own
+        if (sym && depth < 12) drawTimeline(ctx, doc, sym.timeline, symbolFrame(sym, item, local), { ...opts, ct }, depth + 1)
       }
       ctx.restore()
     })

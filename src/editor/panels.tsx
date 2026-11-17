@@ -8,6 +8,8 @@ import { actions } from './commands'
 import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
 import { Icon } from './icons'
+import type { ColorEffect } from '../core/color'
+import type { Instance } from '../core/model'
 import { setTween } from '../core/timeline'
 import { defaultTween, type Tween } from '../core/tween'
 import { keyframeAt } from '../core/model'
@@ -142,6 +144,42 @@ function Properties() {
           <label>{k}: <input class="field" value={n([box.w, box.h, box.x, box.y][i])} size={6} readOnly /></label>
         ))}
       </div>
+      {only?.type === 'instance' && <ColorEffectFields inst={only} />}
+    </div>
+  )
+}
+
+const effectDefaults: Record<string, ColorEffect | undefined> = {
+  none: undefined,
+  brightness: { kind: 'brightness', amount: 0 },
+  tint: { kind: 'tint', color: '#ff0000', amount: 50 },
+  alpha: { kind: 'alpha', amount: 100 },
+}
+// Instance Color setting: None, Brightness, Tint or Alpha, as in Flash's Property inspector.
+function ColorEffectFields({ inst }: { inst: Instance }) {
+  const e = inst.effect
+  const set = (effect?: ColorEffect) => editItems(baseItems.value.map((i) => (i.id === inst.id ? { ...inst, effect } : i)), true)
+  const clampTo = (v: string, lo: number) => Math.max(lo, Math.min(100, Math.round(+v) || 0))
+  return (
+    <div class="props-fields">
+      <label>Color:</label>
+      <span>
+        <select class="field" aria-label="Color effect" value={e?.kind ?? 'none'} onChange={(ev) => set(effectDefaults[ev.currentTarget.value])}>
+          <option value="none">None</option>
+          <option value="brightness">Brightness</option>
+          <option value="tint">Tint</option>
+          <option value="alpha">Alpha</option>
+          {/* shortcut: Advanced shows only when a tween produced it; its settings dialog comes later */}
+          <option value="advanced" disabled>Advanced</option>
+        </select>{' '}
+        {e && e.kind !== 'advanced' && (
+          <>
+            {e.kind === 'tint' && <input type="color" aria-label="Tint colour" value={e.color} onChange={(ev) => set({ ...e, color: ev.currentTarget.value })} />}{' '}
+            <input class="field" type="number" aria-label="Amount" min={e.kind === 'brightness' ? -100 : 0} max="100" value={e.amount}
+              onChange={(ev) => set({ ...e, amount: clampTo(ev.currentTarget.value, e.kind === 'brightness' ? -100 : 0) })} />%
+          </>
+        )}
+      </span>
     </div>
   )
 }
