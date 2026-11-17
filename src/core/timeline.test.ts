@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { rectCmds } from './geom'
 import { emptyDoc, parseDoc, type Layer } from './model'
-import { addLayer, clearKeyframe, deleteLayer, insertFrame, insertKeyframe, layerLength, moveLayer, removeFrame, sceneLength, updateLayer } from './timeline'
+import { addLayer, clearKeyframe, deleteLayer, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, sceneLength, updateLayer } from './timeline'
 
 const art = [{ type: 'shape' as const, id: 's', paths: [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 1, y: 1 }), fill: '#f00' }] }]
 const base: Layer = { ...emptyDoc().scenes[0].timeline.layers[0], keyframes: [{ index: 0, duration: 1, items: art }] }
@@ -61,4 +61,22 @@ test('layers: add, delete, move', () => {
 test('parseDoc rejects keyframes that are not contiguous', () => {
   const d = updateLayer(emptyDoc(), 0, 0, (l) => insertKeyframe(l, 3, true))
   expect(() => parseDoc(JSON.stringify(d).replace('"index":3', '"index":4'))).toThrow(/keyframe/)
+})
+
+test('moveFrame moves a keyframe, and copies an ordinary frame into a new keyframe', () => {
+  const l = insertKeyframe(insertFrame(base, 9), 4, true) // [0,4 art] [4,6 blank]
+  // keyframe 4 (blank) dragged to 7: frames 4-6 rejoin the first span
+  expect(shape(moveFrame(l, 4, 7))).toEqual([[0, 7, 1], [7, 3, 0]])
+  // first keyframe dragged to 2: a blank keyframe stays behind at 0
+  const first = moveFrame(l, 0, 2)
+  expect(shape(first)).toEqual([[0, 2, 0], [2, 2, 1], [4, 6, 0]])
+  expect(first.keyframes[1].items).toBe(art) // moved, not copied
+  // ordinary frame 2 dragged onto keyframe 4: its artwork is copied there, source untouched
+  const copied = moveFrame(l, 2, 4)
+  expect(shape(copied)).toEqual([[0, 4, 1], [4, 6, 1]])
+  expect(copied.keyframes[1].items[0].paths[0].id).not.toBe('p')
+  // dragged past the end: the layer grows to reach it
+  expect(shape(moveFrame(l, 4, 12))).toEqual([[0, 12, 1], [12, 1, 0]])
+  expect(moveFrame(l, 3, 3)).toBe(l)
+  expect(moveFrame(l, 50, 3)).toBe(l)
 })

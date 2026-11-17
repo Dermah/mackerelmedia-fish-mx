@@ -65,6 +65,20 @@ export function clearKeyframe(l: Layer, frame: number): Layer {
   return { ...l, keyframes: l.keyframes.flatMap((k, j) => (j === i ? [] : j === i - 1 ? [merged] : [k])) }
 }
 
+/**
+ * Drag a frame along its layer. A keyframe moves: its artwork lands on `to` and the frame it left
+ * goes back to being part of the span before it. An ordinary frame is copied: `to` becomes a
+ * keyframe showing the same artwork and the source is untouched.
+ */
+export function moveFrame(l: Layer, from: number, to: number): Layer {
+  const k = keyframeAt(l, from)
+  if (!k || from === to) return l
+  const isKey = k.index === from
+  const items = isKey ? k.items : copyItems(k.items)
+  const made = insertKeyframe(isKey ? clearKeyframe(l, from) : l, to, true)
+  return { ...made, keyframes: made.keyframes.map((x) => (x.index === to ? { ...x, items } : x)) }
+}
+
 const layerColors = ['#4f80ff', '#9933cc', '#4fff4f', '#ff800a', '#ff4fff', '#4fffff', '#808000']
 
 /** Adds an empty layer at position `at` (above the layer currently there), as long as the scene. */

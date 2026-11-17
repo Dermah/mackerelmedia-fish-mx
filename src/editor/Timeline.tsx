@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Doc, Layer } from '../core/model'
-import { moveLayer, setLayers, updateLayer } from '../core/timeline'
+import { moveFrame, moveLayer, setLayers, updateLayer } from '../core/timeline'
 import { Icon, type IconName } from './icons'
 import { showContext } from './MenuBar'
 import { Panel } from './Panel'
@@ -34,6 +34,7 @@ export function Timeline() {
   const rows = useRef<HTMLDivElement>(null)
   const [renaming, setRenaming] = useState<number | null>(null)
   const [drop, setDrop] = useState<number | null>(null)
+  const [dropFrame, setDropFrame] = useState<number | null>(null)
 
   const frameAt = (e: MouseEvent) => {
     const el = scroller.current!
@@ -78,6 +79,25 @@ export function Timeline() {
     addEventListener('pointermove', move)
     addEventListener('pointerup', end)
     addEventListener('pointercancel', end)
+  }
+
+  // Drag the selected frame along its layer (select first, then drag, as in Flash). A long press
+  // that turns into the context menu cancels the drag.
+  const startFrameDrag = () => {
+    const done = new AbortController()
+    const on = (type: string, fn: (ev: Event) => void) => addEventListener(type, fn, { signal: done.signal })
+    const end = (ev: Event) => {
+      done.abort()
+      setDropFrame(null)
+      const to = ev.type === 'pointerup' ? frameAt(ev as PointerEvent) : frame
+      if (to !== frame) {
+        stop()
+        edit((d) => updateLayer(d, loc.value.scene, cur, (l) => moveFrame(l, frame, to)))
+        setLoc({ frame: to })
+      }
+    }
+    on('pointermove', (ev) => setDropFrame(frameAt(ev as PointerEvent)))
+    for (const type of ['pointerup', 'pointercancel', 'contextmenu']) on(type, end)
   }
 
   const rename = (i: number, name: string) => {
@@ -158,7 +178,8 @@ export function Timeline() {
                       style={`left:calc(${k.index} * var(--fw));width:calc(${k.duration} * var(--fw))`}
                     />
                   ))}
-                  {i === cur && <i class="cell-sel" style={`left:calc(${frame} * var(--fw))`} />}
+                  {i === cur && <i class="cell-sel" style={`left:calc(${frame} * var(--fw))`} onPointerDown={startFrameDrag} />}
+                  {i === cur && dropFrame !== null && dropFrame !== frame && <i class="cell-drop" style={`left:calc(${dropFrame} * var(--fw))`} />}
                 </div>
               ))}
               <i class="playhead-line" style={`left:calc(${frame} * var(--fw) + var(--fw) / 2 - 1px)`} />

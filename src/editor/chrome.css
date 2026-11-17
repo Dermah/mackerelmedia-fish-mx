@@ -9,6 +9,7 @@
   --row: 18px; /* timeline row height */
   --tool: 24px; /* tool button size */
   --bar: 18px; /* panel title bar height */
+  --ruler: 20px; /* timeline ruler height */
   --raised: inset -1px -1px var(--dark), inset 1px 1px var(--hi), inset -2px -2px var(--shadow);
   --sunken: inset 1px 1px var(--shadow), inset -1px -1px var(--hi), inset 2px 2px var(--dark);
   --thin-raised: inset -1px -1px var(--shadow), inset 1px 1px var(--hi);
@@ -20,6 +21,7 @@
     --row: 28px;
     --tool: 40px;
     --bar: 30px;
+    --ruler: 36px; /* tall enough to scrub with a finger */
   }
   body {
     font-size: 13px;
@@ -342,7 +344,7 @@ select.field {
 /* Timeline */
 .tl {
   display: flex;
-  height: calc(var(--row) * 4 + 54px);
+  height: calc(var(--row) * 4 + var(--ruler) + 34px);
 }
 .tl-layers {
   width: 190px;
@@ -359,7 +361,7 @@ select.field {
 }
 .tl-head,
 .tl-ruler {
-  height: 20px;
+  height: var(--ruler);
   flex: none;
   border-bottom: 1px solid var(--shadow);
   box-sizing: border-box;
@@ -543,12 +545,22 @@ input.tl-name {
   width: 4px;
   height: 7px;
 }
-.cell-sel {
+.cell-sel,
+.cell-drop {
   position: absolute;
   top: 0;
   bottom: 0;
   width: var(--fw);
+  box-sizing: border-box;
+}
+.cell-sel {
   background: rgba(10, 36, 106, 0.55);
+  cursor: grab;
+  touch-action: none; /* dragging the selected frame moves it; dragging elsewhere scrolls */
+}
+.cell-drop {
+  border: 1px dashed #000;
+  background: rgba(255, 255, 255, 0.5);
   pointer-events: none;
 }
 .playhead {
@@ -563,7 +575,7 @@ input.tl-name {
 }
 .playhead-line {
   position: absolute;
-  top: 20px;
+  top: var(--ruler);
   bottom: 0;
   border-left: 1px solid #f00;
   pointer-events: none;
@@ -777,7 +789,7 @@ input.tl-name {
   padding: 0 8px;
 }
 .phone .tl {
-  height: calc(var(--row) * 3 + 26px + max(18px, var(--row)));
+  height: calc(var(--row) * 3 + var(--ruler) + 6px + max(18px, var(--row)));
 }
 .phone .tl-layers {
   width: 150px;
