@@ -183,6 +183,8 @@ export function editPaths(next: Path[], final = false) {
   final ? commit(d) : (doc.value = d)
 }
 
+/** The timeline cell was clicked last, so the Property inspector shows the frame, as in Flash. */
+export const frameFocus = signal(false)
 export const selection = signal<Set<string>>(new Set()) // ids of paths and of whole items (groups, instances)
 export const marquee = signal<Rect | null>(null)
 /** While the Arrow tool drags the selection: how far, in document units. Applied to the document on drop. */

@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { hasArt } from '../core/items'
 import type { Doc, Layer } from '../core/model'
 import { moveFrame, moveLayer, setLayers, updateLayer } from '../core/timeline'
+import { tweenEnd } from '../core/tween'
 import { Icon, type IconName } from './icons'
 import { showContext } from './MenuBar'
 import { Panel } from './Panel'
 import { actions } from './commands'
-import { commit, committed, doc, layers, loc, onion, setLoc, stop, totalFrames } from './state'
+import { commit, committed, doc, frameFocus, layers, loc, onion, setLoc, stop, totalFrames } from './state'
 
 const cssPx = (el: Element, name: string) => parseFloat(getComputedStyle(el).getPropertyValue(name))
 const edit = (fn: (d: Doc) => Doc) => commit(fn(committed.value))
@@ -18,7 +19,7 @@ const toggleAll = (key: Flag) => {
   edit((d) => setLayers(d, loc.value, layers.value.map((l) => ({ ...l, [key]: on }))))
 }
 
-const frameMenu = ['Insert Frame', 'Remove Frames', '-', 'Insert Keyframe', 'Insert Blank Keyframe', 'Clear Keyframe']
+const frameMenu = ['Create Motion Tween', '-', 'Insert Frame', 'Remove Frames', '-', 'Insert Keyframe', 'Insert Blank Keyframe', 'Clear Keyframe']
 const layerMenu = ['Insert Layer', 'Delete Layer']
 
 const Btn = ({ icon, label, run, active }: { icon: IconName; label: string; run?: () => void; active?: boolean }) => (
@@ -42,7 +43,7 @@ export function Timeline() {
     return Math.max(0, Math.floor((e.clientX - el.getBoundingClientRect().left + el.scrollLeft) / cssPx(el, '--fw')))
   }
   const scrub = (e: PointerEvent) => (stop(), setLoc({ frame: frameAt(e) }))
-  const pick = (e: MouseEvent, layer: number) => (stop(), setLoc({ layer, frame: frameAt(e) }))
+  const pick = (e: MouseEvent, layer: number) => (stop(), setLoc({ layer, frame: frameAt(e) }), (frameFocus.value = true))
   const center = () => {
     const el = scroller.current!
     el.scrollLeft = frame * cssPx(el, '--fw') - el.clientWidth / 2
@@ -180,7 +181,7 @@ export function Timeline() {
                 <div class="tl-row" onClick={(e) => pick(e, i)} onContextMenu={(e) => (pick(e, i), showContext(e, frameMenu))}>
                   {l.keyframes.map((k) => (
                     <i
-                      class={'span' + (hasArt(k.items) ? ' filled' : '') + (k.duration > 1 ? ' long' : '')}
+                      class={'span' + (hasArt(k.items) ? ' filled' : '') + (k.duration > 1 ? ' long' : '') + (k.tween ? (tweenEnd(l, k) ? ' tween' : ' tween broken') : '')}
                       style={`left:calc(${k.index} * var(--fw));width:calc(${k.duration} * var(--fw))`}
                     />
                   ))}

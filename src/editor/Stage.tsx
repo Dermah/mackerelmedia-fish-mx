@@ -5,7 +5,7 @@ import type { Point } from '../core/model'
 import { apply, invert } from '../core/matrix'
 import { timelineOf } from '../core/model'
 import { drawItems, drawTimeline } from '../core/render'
-import { canEdit, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { canEdit, frameFocus, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { drawOverlay, pickLayer, selectAt, tools, transformCursor, type ToolEvent } from './stageTools'
 
 // Diagnostic readout for problems that only show on a real device: open the app with ?debug.
@@ -144,6 +144,7 @@ export function Stage() {
 
   const down = (e: PointerEvent) => {
     if (e.button > 1) return
+    frameFocus.value = false
     ref.current!.setPointerCapture(e.pointerId)
     const ev = toEvent(e)
     pointers.set(e.pointerId, ev.screen)

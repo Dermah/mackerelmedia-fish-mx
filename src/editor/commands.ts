@@ -1,7 +1,7 @@
 import { breakApart, convertToSymbol, deleteSelection, groupSelection, transformSelection } from '../core/items'
 import { translation } from '../core/matrix'
 import { emptyDoc, newId, newLayer, parseDoc, type Item, type Layer } from '../core/model'
-import { addLayer, clearKeyframe, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
+import { addLayer, clearKeyframe, createMotionTween, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askSymbol } from './Dialog'
 import {
   baseItems, commit, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
@@ -120,6 +120,7 @@ export const actions: Record<string, () => void> = {
   'Break Apart': release(true),
   'Convert to Symbol...': toSymbol,
   'Free Transform': () => (tool.value = 'freeTransform'),
+  'Create Motion Tween': () => (commit(createMotionTween(committed.value, loc.value)), (selection.value = new Set())),
   'New Symbol...': newSymbol,
   'Edit Symbols': () => exitEdit(parents.value.length),
   Layer: insertLayer,

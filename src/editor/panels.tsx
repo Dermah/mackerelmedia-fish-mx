@@ -8,7 +8,10 @@ import { actions } from './commands'
 import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
 import { Icon } from './icons'
-import { activeColor, baseItems, canEdit, commit, committed, doc, editItems, editSymbol, items, loc, parents, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
+import { setTween } from '../core/timeline'
+import { defaultTween, type Tween } from '../core/tween'
+import { keyframeAt } from '../core/model'
+import { activeColor, baseItems, canEdit, commit, committed, doc, editItems, editSymbol, frameFocus, items, layers, loc, parents, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
 
 // Static shells of the docked panels. Each becomes live in the milestone that needs it.
 
@@ -16,7 +19,57 @@ const drawingTools: Record<string, string> = { line: 'Line', oval: 'Oval', rect:
 const n = (v: number) => String(Math.round(v * 10) / 10)
 
 // Context-sensitive, like the original: document, drawing tool, or selected shape.
+// Frame properties: shown after clicking the timeline. Label and sound fields wait for later milestones.
+function FrameProps() {
+  const k = keyframeAt(layers.value[loc.value.layer], loc.value.frame)
+  const tw = k?.tween
+  const set = (t?: Tween) => k && commit(setTween(committed.value, { ...loc.value, frame: k.index }, t))
+  const patch = (p: Partial<Tween>) => set({ ...(tw ?? defaultTween), ...p })
+  return (
+    <div class="props">
+      <div class="props-item">
+        <Icon name="layer" />
+        <div><b>Frame</b><br /><input class="field" style="width:84px" placeholder="<Frame Label>" aria-label="Frame label" disabled /></div>
+      </div>
+      <div class="props-fields">
+        <label>Tween:</label>
+        <select class="field" aria-label="Tween" disabled={!k} value={tw ? 'motion' : 'none'} onChange={(e) => set(e.currentTarget.value === 'motion' ? (tw ?? defaultTween) : undefined)}>
+          <option value="none">None</option>
+          <option value="motion">Motion</option>
+          <option value="shape" disabled>Shape</option>
+        </select>
+        {tw && (
+          <>
+            <label><input type="checkbox" checked={tw.scale} onChange={(e) => patch({ scale: e.currentTarget.checked })} /> Scale</label>
+            <span />
+            <label>Ease:</label>
+            <span>
+              <input class="field" type="number" aria-label="Ease" min="-100" max="100" value={tw.ease}
+                onChange={(e) => patch({ ease: Math.max(-100, Math.min(100, Math.round(+e.currentTarget.value) || 0)) })} />{' '}
+              {tw.ease > 0 ? 'Out' : tw.ease < 0 ? 'In' : ''}
+            </span>
+            <label>Rotate:</label>
+            <span>
+              <select class="field" aria-label="Rotate" value={tw.rotate} onChange={(e) => patch({ rotate: e.currentTarget.value as Tween['rotate'] })}>
+                <option value="none">None</option>
+                <option value="auto">Auto</option>
+                <option value="cw">CW</option>
+                <option value="ccw">CCW</option>
+              </select>{' '}
+              {(tw.rotate === 'cw' || tw.rotate === 'ccw') && (
+                <><input class="field" type="number" aria-label="Rotations" min="0" max="99" value={tw.times}
+                  onChange={(e) => patch({ times: Math.max(0, Math.min(99, Math.round(+e.currentTarget.value) || 0)) })} /> times</>
+              )}
+            </span>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function Properties() {
+  if (frameFocus.value) return <FrameProps />
   const d = doc.value
   const sel = paths.value.filter((p) => selection.value.has(p.id))
   const picked = items.value.filter((i) => i.type !== 'shape' && selection.value.has(i.id))

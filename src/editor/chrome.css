@@ -952,3 +952,25 @@ input.tl-name {
   min-width: 70px;
   min-height: max(22px, var(--row));
 }
+
+/* Motion tween span: lilac with an arrow from its keyframe to the next. Broken (no end): dashed, no arrow. */
+.span.tween {
+  background:
+    linear-gradient(#000, #000) no-repeat calc(var(--fw) / 2 + 3px) calc(100% - 5px) / calc(100% - var(--fw) - 4px) 1px,
+    #ccf;
+}
+.span.tween.broken {
+  background:
+    repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 4px) no-repeat calc(var(--fw) / 2 + 3px) calc(100% - 5px) / calc(100% - var(--fw) - 4px) 1px,
+    #ccf;
+}
+.span.tween:not(.broken).long::after {
+  width: 0;
+  height: 0;
+  right: 1px;
+  bottom: 2px;
+  border: 3px solid transparent;
+  border-left: 5px solid #000;
+  border-right: 0;
+  background: none;
+}
