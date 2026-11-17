@@ -5,7 +5,7 @@ import type { Point } from '../core/model'
 import { apply, invert } from '../core/matrix'
 import { timelineOf } from '../core/model'
 import { drawItems, drawTimeline } from '../core/render'
-import { canEdit, frameFocus, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { canEdit, frameFocus, lasso, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { drawOverlay, pickLayer, selectAt, tools, transformCursor, type ToolEvent } from './stageTools'
 
 // Diagnostic readout for problems that only show on a real device: open the app with ?debug.
@@ -119,7 +119,7 @@ export function Stage() {
     // faster than a phone could flush it, which exhausted memory during drags.
     let queued = 0
     const stop = effect(() => {
-      void [view.value, doc.value, loc.value, selection.value, marquee.value, dragOffset.value, onion.value, playing.value, tool.value]
+      void [view.value, doc.value, loc.value, selection.value, marquee.value, lasso.value, dragOffset.value, onion.value, playing.value, tool.value]
       queued ||= requestAnimationFrame(() => ((queued = 0), draw()))
     })
     return () => (resize.disconnect(), stop(), cancelAnimationFrame(queued))

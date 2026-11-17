@@ -187,6 +187,8 @@ export function editPaths(next: Path[], final = false) {
 export const frameFocus = signal(false)
 export const selection = signal<Set<string>>(new Set()) // ids of paths and of whole items (groups, instances)
 export const marquee = signal<Rect | null>(null)
+/** The Lasso tool's trail while dragging, in container coordinates. */
+export const lasso = signal<Point[] | null>(null)
 /** While the Arrow tool drags the selection: how far, in document units. Applied to the document on drop. */
 export const dragOffset = signal<Point | null>(null)
 

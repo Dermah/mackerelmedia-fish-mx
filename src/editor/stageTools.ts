@@ -4,8 +4,8 @@ import { apply, invert, rotateAbout, scaleAbout, scaleOf, skewAbout, translation
 import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect } from '../core/model'
 import { path2d } from '../core/render'
 import {
-  baseItems, basePaths, coarse, commit, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
-  marquee, parents, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
+  baseItems, basePaths, coarse, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
+  lasso, marquee, parents, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
 } from './state'
 
 /** Pointer position in the coordinates of the container being edited (`pt`) and in screen pixels. */
@@ -163,6 +163,49 @@ const inkBottle: StageTool = {
   },
 }
 
+// Eraser: rubs out the raw lines and fills it passes over.
+// shortcut: removes whole fills and lines rather than cutting into them; real erasing needs merge drawing (v0.6).
+const eraserSize = () => (coarse ? 24 : 10) / pxScale()
+const eraser: StageTool = {
+  down(e) {
+    start = e
+    eraser.move!(e)
+  },
+  move(e) {
+    const left = paths.value.filter((p) => !hitPath(p, e.pt, eraserSize()))
+    if (left.length !== paths.value.length) editPaths(left)
+  },
+  up: () => (doc.value !== committed.value ? commit(doc.value) : undefined),
+}
+
+// Lasso: draw a loop; raw paths and items wholly inside it are selected (Shift adds).
+const lassoTool: StageTool = {
+  down(e) {
+    start = e
+    lasso.value = [e.pt]
+  },
+  move: (e) => lasso.value && (lasso.value = [...lasso.value, e.pt]),
+  up() {
+    const pts = lasso.value
+    lasso.value = null
+    if (!pts || pts.length < 3) return void (start.shift || (selection.value = new Set()))
+    const loop = new Path2D()
+    pts.forEach((p, i) => (i ? loop.lineTo(p.x, p.y) : loop.moveTo(p.x, p.y)))
+    loop.closePath()
+    const inside = (r: Rect) => [[0, 0], [1, 0], [0, 1], [1, 1]].every(([u, v]) => scratch.isPointInPath(loop, r.x + u * r.w, r.y + v * r.h))
+    const sel = new Set(start.shift ? selection.value : [])
+    for (const item of items.value) {
+      if (item.type === 'shape') item.paths.forEach((p) => inside(bounds(p.cmds)) && sel.add(p.id))
+      else {
+        const b = itemBounds(doc.value, item)
+        if (b && inside(b)) sel.add(item.id)
+      }
+    }
+    selection.value = sel
+  },
+  cancel: () => (lasso.value = null),
+}
+
 let mode: 'move' | 'marquee' | null = null
 let lastClick = { id: '', t: 0 }
 
@@ -313,6 +356,8 @@ export const tools: Record<string, StageTool> = {
   arrow,
   freeTransform,
   dropper,
+  eraser,
+  lasso: lassoTool,
   paintBucket,
   inkBottle,
   hand,
@@ -398,6 +443,16 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
         ctx.stroke()
       }
     }
+  }
+  const trail = lasso.value
+  if (trail) {
+    ctx.strokeStyle = '#000'
+    ctx.lineWidth = px
+    ctx.setLineDash([3 * px, 3 * px])
+    ctx.beginPath()
+    trail.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)))
+    ctx.stroke()
+    ctx.setLineDash([])
   }
   const m = marquee.value
   if (m) {
