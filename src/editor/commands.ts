@@ -1,4 +1,5 @@
 import { breakApart, convertToSymbol, deleteSelection, groupSelection, transformSelection } from '../core/items'
+import { finishPen, penBusy } from './stageTools'
 import { publish, testing } from './TestMovie'
 import { translation } from '../core/matrix'
 import { emptyDoc, newId, newLayer, parseDoc, type Item, type Layer } from '../core/model'
@@ -160,6 +161,7 @@ addEventListener('keydown', (e) => {
   if (target.closest?.('input, select, textarea') || (e.key === 'Enter' && target.closest?.('button, [role=button]'))) return
   const ctrl = e.ctrlKey || e.metaKey
   const k = e.key.toLowerCase()
+  if (penBusy() && (k === 'enter' || k === 'escape')) return finishPen()
   const run =
     k === 'f8' ? (ctrl ? newSymbol : toSymbol)
     : ctrl && k === 'g' ? (e.shiftKey ? release(false) : group)

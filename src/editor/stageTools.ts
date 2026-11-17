@@ -1,3 +1,4 @@
+import { effect } from '@preact/signals'
 import { bounds, brushCmds, contains, lineCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
 import { itemBounds, selectionBounds, transformSelection } from '../core/items'
 import { apply, invert, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
@@ -79,6 +80,69 @@ const brush: StageTool = {
     if (fillColor.value) editPaths([...basePaths.value, { id: newId(), cmds: brushCmds(pts, brushSize.value / pxScale(), 1.5 / pxScale()), fill: fillColor.value }], true)
   },
 }
+
+// Pen: click for corner points, drag for smooth ones. Clicking the first point closes the path
+// (filled with the fill colour); double-click, Enter, Escape or another tool ends an open one.
+type Anchor = { p: Point; out: Point } // `out` is the outgoing handle, relative to p; the incoming one mirrors it
+let anchors: Anchor[] = []
+let penDown = false
+let penLast = 0
+function penCmds(list: Anchor[], close: boolean): Cmd[] {
+  const cmds: Cmd[] = [['M', list[0].p.x, list[0].p.y]]
+  const seg = (a: Anchor, b: Anchor) => {
+    const plain = !a.out.x && !a.out.y && !b.out.x && !b.out.y
+    cmds.push(plain ? ['L', b.p.x, b.p.y] : ['C', a.p.x + a.out.x, a.p.y + a.out.y, b.p.x - b.out.x, b.p.y - b.out.y, b.p.x, b.p.y])
+  }
+  for (let i = 1; i < list.length; i++) seg(list[i - 1], list[i])
+  if (close) seg(list[list.length - 1], list[0]), cmds.push(['Z'])
+  return cmds
+}
+function penPreview() {
+  const s = stroke() ?? { color: '#000000', width: 1 / pxScale() } // a hairline guide even with no stroke colour
+  if (anchors.length) editPaths([...basePaths.value, { id: 'draft', cmds: penCmds(anchors, false), stroke: s }])
+}
+export function finishPen(close = false) {
+  const list = anchors
+  anchors = []
+  if (list.length < 2) return revert()
+  const cmds = penCmds(list, close)
+  const made: Path[] = []
+  if (close && fillColor.value) made.push({ id: newId(), cmds, fill: fillColor.value })
+  if (stroke()) made.push({ id: newId(), cmds, stroke: stroke() })
+  made.length ? editPaths([...basePaths.value, ...made], true) : revert()
+}
+export const penBusy = () => anchors.length > 0
+const pen: StageTool = {
+  down(e) {
+    start = e
+    penDown = true
+    const now = performance.now()
+    const first = anchors[0]?.p
+    const near = (q: Point) => Math.hypot(e.pt.x - q.x, e.pt.y - q.y) < touchReach()
+    if (anchors.length > 2 && near(first)) return (penDown = false), finishPen(true)
+    const last = anchors.at(-1)
+    if (last && now - penLast < 400 && near(last.p)) return (penDown = false), finishPen() // double-click ends it
+    penLast = now
+    const p = last && e.shift ? snapAngle(last.p, e.pt) : e.pt
+    anchors = [...anchors, { p, out: { x: 0, y: 0 } }]
+    penPreview()
+  },
+  move(e) {
+    const a = anchors.at(-1)
+    if (!penDown || !a || !dragged(e)) return
+    anchors = [...anchors.slice(0, -1), { p: a.p, out: { x: e.pt.x - a.p.x, y: e.pt.y - a.p.y } }]
+    penPreview()
+  },
+  up: () => void (penDown = false),
+  cancel() {
+    anchors = []
+    penDown = false
+  },
+}
+// Switching tools finishes a path in progress.
+effect(() => {
+  if (tool.value !== 'pen' && penBusy()) finishPen()
+})
 
 // Hit testing uses the canvas's own point-in-path on a scratch context, in container coordinates.
 const scratch = document.createElement('canvas').getContext('2d')!
@@ -371,6 +435,7 @@ export const tools: Record<string, StageTool> = {
   arrow,
   freeTransform,
   brush,
+  pen,
   dropper,
   eraser,
   lasso: lassoTool,
@@ -458,6 +523,17 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
         ctx.fill()
         ctx.stroke()
       }
+    }
+  }
+  if (anchors.length) {
+    // the pen's anchor points; the first is drawn hollow-ringed to show where to click to close
+    const s = (coarse ? 8 : 5) * px
+    ctx.fillStyle = '#fff'
+    ctx.strokeStyle = '#000'
+    ctx.lineWidth = px
+    for (const a of anchors) {
+      ctx.fillRect(a.p.x - s / 2, a.p.y - s / 2, s, s)
+      ctx.strokeRect(a.p.x - s / 2, a.p.y - s / 2, s, s)
     }
   }
   const trail = lasso.value
