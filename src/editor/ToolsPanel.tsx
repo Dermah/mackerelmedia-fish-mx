@@ -1,7 +1,7 @@
 import { Icon, type IconName } from './icons'
 import { actions } from './commands'
 import { ColorButton } from './ColorButton'
-import { lassoPolygon } from './stageTools'
+import { lassoPolygon, lockFill } from './stageTools'
 import { snapOn, activeColor, brushSize, eraserSize, fillColor, mods, setColor, strokeColor, tool } from './state'
 
 type Tool = [id: IconName, name: string, key: string]
@@ -99,7 +99,9 @@ export function ToolsPanel() {
       {(tool.value === 'brush' || tool.value === 'eraser') && <SizeMenu size={tool.value === 'brush' ? brushSize : eraserSize} />}
       <div class="tool-grid">
         <Flat icon="magnet" label="Snap to Objects" on={snapOn.value} run={() => (snapOn.value = !snapOn.value)} />
-        {tool.value === 'lasso' ? <Flat icon="lassoPolygon" label="Polygon Mode" on={lassoPolygon.value} run={() => (lassoPolygon.value = !lassoPolygon.value)} /> : <span />}
+        {tool.value === 'lasso' ? <Flat icon="lassoPolygon" label="Polygon Mode" on={lassoPolygon.value} run={() => (lassoPolygon.value = !lassoPolygon.value)} />
+          : tool.value === 'brush' || tool.value === 'paintBucket' ? <Flat icon="lockFill" label="Lock Fill" on={lockFill.value} run={() => (lockFill.value = !lockFill.value)} />
+          : <span />}
         <Flat icon="smooth" label="Smooth" run={actions.Smooth} />
         <Flat icon="straighten" label="Straighten" run={actions.Straighten} />
       </div>

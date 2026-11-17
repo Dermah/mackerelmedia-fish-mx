@@ -1,7 +1,7 @@
 import { transformColor, type ColorTransform } from './color'
 import { bounds } from './geom'
-import { multiply, type Matrix } from './matrix'
-import type { Cmd } from './model'
+import { apply, multiply, type Matrix } from './matrix'
+import type { Cmd, Point } from './model'
 
 /**
  * A gradient fill. In its own space a linear gradient runs along x from -1 to 1 and a radial one
@@ -23,6 +23,30 @@ export function fillFor(f: Fill, cmds: Cmd[]): Fill {
 /** The fill after its path has been transformed by `m`. */
 export const transformFill = (f: Fill, m: Matrix): Fill => (isGradient(f) ? { ...f, matrix: multiply(m, f.matrix) } : f)
 
+// Fill Transform handles, as in Flash MX, at points of the gradient's own space.
+export type GradHandle = 'centre' | 'width' | 'rotate' | 'size'
+const handleSpots: Record<'linear' | 'radial', [GradHandle, number, number][]> = {
+  linear: [['centre', 0, 0], ['width', 1, 0], ['rotate', 1, -1]],
+  radial: [['centre', 0, 0], ['width', 1, 0], ['size', Math.SQRT1_2, Math.SQRT1_2], ['rotate', Math.SQRT1_2, -Math.SQRT1_2]],
+}
+export const gradientHandles = (g: Gradient) => handleSpots[g.kind].map(([h, u, v]) => ({ h, p: apply(g.matrix, { x: u, y: v }) }))
+/** The gradient's matrix after dragging `handle` from `from` to `to`. */
+export function dragGradient(m: Gradient['matrix'], handle: GradHandle, from: Point, to: Point): Gradient['matrix'] {
+  const [a, b, c, d, x, y] = m
+  if (handle === 'centre') return [a, b, c, d, x + to.x - from.x, y + to.y - from.y]
+  const f = { x: from.x - x, y: from.y - y }, t = { x: to.x - x, y: to.y - y }
+  if (handle === 'width') {
+    // the new length along the gradient's direction
+    const len = Math.hypot(a, b) || 1, k = (t.x * a + t.y * b) / (len * len)
+    return Math.abs(k) < 1e-3 ? m : [a * k, b * k, c, d, x, y]
+  }
+  if (handle === 'size') {
+    const k = Math.hypot(t.x, t.y) / (Math.hypot(f.x, f.y) || 1)
+    return k < 1e-3 ? m : [a * k, b * k, c * k, d * k, x, y]
+  }
+  const turn = Math.atan2(t.y, t.x) - Math.atan2(f.y, f.x), cs = Math.cos(turn), sn = Math.sin(turn)
+  return [a * cs - b * sn, a * sn + b * cs, c * cs - d * sn, c * sn + d * cs, x, y]
+}
 /** CSS for showing a fill on a swatch. */
 export const fillCss = (f: Fill) =>
   isGradient(f) ? `${f.kind === 'radial' ? 'radial-gradient(circle' : 'linear-gradient(90deg'}, ${f.stops.map((s) => `${s.color} ${s.at * 100}%`).join(', ')})` : f

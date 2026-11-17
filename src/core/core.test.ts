@@ -135,3 +135,13 @@ test('bending a side bends the fill beside it; dragging a corner moves it everyw
   expect(m1.cmds[1]).toEqual(['L', 12, 3])
   expect(m2.cmds[1]).toEqual(['L', 12, 3])
 })
+
+test('Fill Transform handles stretch, turn and resize a gradient about its centre', async () => {
+  const { dragGradient } = await import('./fill')
+  const m: [number, number, number, number, number, number] = [10, 0, 0, 10, 50, 50]
+  expect(dragGradient(m, 'centre', { x: 50, y: 50 }, { x: 55, y: 45 })).toEqual([10, 0, 0, 10, 55, 45])
+  expect(dragGradient(m, 'width', { x: 60, y: 50 }, { x: 70, y: 58 })).toEqual([20, 0, 0, 10, 50, 50]) // only along its direction
+  const r = dragGradient(m, 'rotate', { x: 60, y: 40 }, { x: 60, y: 60 }) // a quarter turn
+  expect(r.map((v) => Math.round(v * 1e6) / 1e6 + 0)).toEqual([0, 10, -10, 0, 50, 50])
+  expect(dragGradient(m, 'size', { x: 57, y: 57 }, { x: 64, y: 64 })).toEqual([20, 0, 0, 20, 50, 50])
+})

@@ -4,7 +4,7 @@ import { itemBounds, selectionBounds, transformSelection } from '../core/items'
 import { apply, identity, invert, multiply, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
 import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect, type Text } from '../core/model'
 import { textSize } from '../core/text'
-import { fillFor, isGradient, type Gradient } from '../core/fill'
+import { dragGradient, fillFor, gradientHandles, isGradient, transformFill, type Fill, type GradHandle, type Gradient } from '../core/fill'
 import { connected, cutOut, eraseArea, mergeAdd, regionAt } from '../core/merge'
 import { path2d } from '../core/render'
 import {
@@ -80,13 +80,13 @@ const brush: StageTool = {
     if (pts.at(-1) !== e.pt) pts.push(e.pt)
     if (fillColor.value) {
       const cmds = brushCmds(pts, brushSize.value / pxScale(), 1 / pxScale())
-      editPaths([...basePaths.value, { id: 'draft', cmds, fill: fillFor(fillColor.value, cmds) }])
+      editPaths([...basePaths.value, { id: 'draft', cmds, fill: paintFill(fillColor.value, cmds) }])
     }
   },
   up() {
     if (fillColor.value) {
       const cmds = brushCmds(pts, brushSize.value / pxScale(), 1.5 / pxScale())
-      editPaths(mergeAdd(basePaths.value, [{ id: newId(), cmds, fill: fillFor(fillColor.value, cmds) }]), true)
+      editPaths(mergeAdd(basePaths.value, [{ id: newId(), cmds, fill: paintFill(fillColor.value, cmds) }]), true)
     }
   },
 }
@@ -223,6 +223,13 @@ const dropper: StageTool = {
   },
 }
 
+/** Paint Bucket and Brush option: a gradient spans the whole stage, and each fill shows its part of it. */
+export const lockFill = signal(false)
+const paintFill = (color: Fill, cmds: Cmd[]): Fill =>
+  lockFill.value && isGradient(color)
+    ? transformFill(fillFor(color, rectCmds({ x: 0, y: 0 }, { x: doc.value.width, y: doc.value.height })), invert(ctxMatrix.value))
+    : fillFor(color, cmds)
+
 // Paint Bucket: recolours a fill, or fills the area that lines enclose around the click.
 const paintBucket: StageTool = {
   down(e) {
@@ -230,11 +237,11 @@ const paintBucket: StageTool = {
     if (!color) return
     const h = hitPart(e.pt)
     const list = basePaths.value
-    if (h?.part === 'fill') return editPaths(list.map((p) => (p.id === h.path.id ? { ...p, fill: fillFor(color, p.cmds) } : p)), true)
+    if (h?.part === 'fill') return editPaths(list.map((p) => (p.id === h.path.id ? { ...p, fill: paintFill(color, p.cmds) } : p)), true)
     if (h) return
     const area = regionAt(list, e.pt)
     // empty space between lines: nothing to cut (merging would erase the lines on its edge); drawn first, under them
-    if (area) editPaths([{ id: newId(), cmds: area, fill: fillFor(color, area) }, ...list], true)
+    if (area) editPaths([{ id: newId(), cmds: area, fill: paintFill(color, area) }, ...list], true)
   },
 }
 
@@ -386,13 +393,10 @@ effect(() => {
   if (tool.value !== 'text' && tool.value !== 'arrow' && textEdit.peek()) finishText()
 })
 
-// Fill Transform: click a gradient fill, then drag its centre to move the gradient, the round
-// handle to turn and stretch it, and (radial only) the square handle to stretch it the other way.
-const gradientHandles = (g: Gradient) => {
-  const [a, b, c, d, x, y] = g.matrix
-  return { centre: { x, y }, along: { x: x + a, y: y + b }, ...(g.kind === 'radial' && { across: { x: x + c, y: y + d } }) }
-}
-let gripping: { id: string; handle: 'centre' | 'along' | 'across'; m: Gradient['matrix'] } | null = null
+// Fill Transform, as in Flash MX: click a gradient fill, then drag the centre circle to move the
+// gradient, the square to stretch it along its direction, the corner circle to turn it, and (radial)
+// the middle circle to resize it evenly. Handles sit at points of the gradient's own space.
+let gripping: { id: string; handle: GradHandle; m: Gradient['matrix'] } | null = null
 const fillTransform: StageTool = {
   down(e) {
     start = e
@@ -400,8 +404,8 @@ const fillTransform: StageTool = {
     const reach = touchReach() * 1.5
     for (const p of paths.value) {
       if (!selection.value.has(p.id) || !isGradient(p.fill)) continue
-      for (const [handle, q] of Object.entries(gradientHandles(p.fill)) as [NonNullable<typeof gripping>['handle'], Point][])
-        if (Math.hypot(e.pt.x - q.x, e.pt.y - q.y) < reach) return void (gripping = { id: p.id, handle, m: p.fill.matrix })
+      for (const { h, p: q } of gradientHandles(p.fill))
+        if (Math.hypot(e.pt.x - q.x, e.pt.y - q.y) < reach) return void (gripping = { id: p.id, handle: h, m: p.fill.matrix })
     }
     const h = hitPart(e.pt)
     selection.value = new Set(h?.part === 'fill' && isGradient(h.path.fill) ? [h.path.id] : [])
@@ -409,11 +413,7 @@ const fillTransform: StageTool = {
   move(e) {
     if (!gripping || !dragged(e)) return
     const { id, handle, m } = gripping
-    const [a, b, c, d, x, y] = m
-    const matrix: Gradient['matrix'] =
-      handle === 'centre' ? [a, b, c, d, x + e.pt.x - start.pt.x, y + e.pt.y - start.pt.y]
-      : handle === 'along' ? [e.pt.x - x, e.pt.y - y, c, d, x, y]
-      : [a, b, e.pt.x - x, e.pt.y - y, x, y]
+    const matrix = dragGradient(m, handle, start.pt, e.pt)
     editPaths(basePaths.value.map((p) => (p.id === id && isGradient(p.fill) ? { ...p, fill: { ...p.fill, matrix } } : p)))
   },
   up(e) {
@@ -767,20 +767,30 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
     for (const p of paths.value) {
       if (!sel.has(p.id)) continue
       if (tool.value === 'fillTransform' && isGradient(p.fill)) {
-        // the gradient's handles: centre, round turn/stretch handle, square stretch handle (radial)
-        const hs = (coarse ? 8 : 5) * px
-        const { centre, along, across } = gradientHandles(p.fill)
+        // the gradient's extent (end lines, or its circle) and its handles
+        const hs = (coarse ? 8 : 5) * px, g = p.fill
         ctx.save()
         ctx.strokeStyle = '#000'
         ctx.fillStyle = '#fff'
         ctx.lineWidth = px
         ctx.beginPath()
-        ctx.moveTo(centre.x, centre.y)
-        ctx.lineTo(along.x, along.y)
-        if (across) (ctx.moveTo(centre.x, centre.y), ctx.lineTo(across.x, across.y))
+        if (g.kind === 'linear') for (const u of [-1, 1]) {
+          const q0 = apply(g.matrix, { x: u, y: -1 }), q1 = apply(g.matrix, { x: u, y: 1 })
+          ctx.moveTo(q0.x, q0.y)
+          ctx.lineTo(q1.x, q1.y)
+        }
+        else for (let k = 0; k <= 48; k++) {
+          const q = apply(g.matrix, { x: Math.cos((k / 48) * 2 * Math.PI), y: Math.sin((k / 48) * 2 * Math.PI) })
+          k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)
+        }
         ctx.stroke()
-        for (const q of [centre, along]) (ctx.beginPath(), ctx.arc(q.x, q.y, hs * 0.7, 0, 2 * Math.PI), ctx.fill(), ctx.stroke())
-        if (across) (ctx.fillRect(across.x - hs / 2, across.y - hs / 2, hs, hs), ctx.strokeRect(across.x - hs / 2, across.y - hs / 2, hs, hs))
+        for (const { h, p: q } of gradientHandles(g)) {
+          ctx.beginPath()
+          if (h === 'width') ctx.rect(q.x - hs / 2, q.y - hs / 2, hs, hs)
+          else ctx.arc(q.x, q.y, hs * (h === 'centre' ? 0.5 : 0.7), 0, 2 * Math.PI)
+          ctx.fill()
+          ctx.stroke()
+        }
         ctx.restore()
         continue
       }
