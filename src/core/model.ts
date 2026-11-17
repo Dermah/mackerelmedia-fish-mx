@@ -26,6 +26,7 @@ export type Layer = {
   locked: boolean
   outline: boolean
   kind: 'normal' // grows: guide | mask | folder
+  color?: string // outline colour
   keyframes: Keyframe[]
 }
 export type Timeline = { layers: Layer[] } // layers[0] is the top layer
@@ -112,8 +113,12 @@ export function parseDoc(text: string): Doc {
   for (const s of d.scenes) {
     if (!list(s?.timeline?.layers, 'scene without layers').length) bad('scene without layers')
     for (const l of s.timeline.layers) {
-      for (const k of list(l?.keyframes, 'layer without keyframes')) {
-        if (!num(k?.index) || !(k.duration >= 1)) bad('bad keyframe')
+      if (typeof l?.name !== 'string') bad('bad layer')
+      let next = 0
+      for (const k of list(l.keyframes, 'layer without keyframes')) {
+        // keyframes must be contiguous spans from frame 0; the timeline operations rely on it
+        if (k?.index !== next || !Number.isInteger(k.duration) || k.duration < 1) bad('bad keyframe')
+        next += k.duration
         for (const item of list(k.items, 'bad keyframe')) {
           if (item?.type !== 'shape') bad('unknown item type')
           for (const p of list(item.paths, 'bad shape')) {
