@@ -1015,3 +1015,30 @@ input.tl-name {
   white-space: pre;
   outline: none;
 }
+
+/* Gradient bar in the Color Mixer, with a pointer per colour stop */
+.mixer-gradient {
+  position: relative;
+  width: calc(100% - 12px);
+  height: 14px;
+  margin: 0 6px 12px;
+  box-shadow: var(--sunken);
+  touch-action: none;
+}
+.mixer-stop {
+  position: absolute;
+  top: 14px;
+  width: 10px;
+  height: 10px;
+  margin-left: -6px;
+  border: 1px solid #000;
+  background: var(--c);
+}
+.mixer-stop.active {
+  outline: 1px solid #fff;
+  box-shadow: 0 0 0 2px #000;
+}
+.mixer-hue,
+.mixer-bright {
+  touch-action: none;
+}

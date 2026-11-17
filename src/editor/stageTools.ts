@@ -4,6 +4,7 @@ import { itemBounds, selectionBounds, transformSelection } from '../core/items'
 import { apply, invert, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
 import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect, type Text } from '../core/model'
 import { textSize } from '../core/text'
+import { fillFor } from '../core/fill'
 import { path2d } from '../core/render'
 import {
   baseItems, basePaths, brushSize, coarse, eraserSize, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
@@ -39,7 +40,7 @@ function dragTool(make: (a: Point, b: Point) => Cmd[], snap: (a: Point, b: Point
   const preview = (e: ToolEvent) => {
     const cmds = make(start.pt, e.shift ? snap(start.pt, e.pt) : e.pt)
     const made: Path[] = []
-    if (filled && fillColor.value) made.push({ id: newId(), cmds, fill: fillColor.value })
+    if (filled && fillColor.value) made.push({ id: newId(), cmds, fill: fillFor(fillColor.value, cmds) })
     if (stroke()) made.push({ id: newId(), cmds, stroke: stroke() })
     editPaths([...basePaths.value, ...made])
   }
@@ -75,10 +76,16 @@ const brush: StageTool = {
   },
   move(e) {
     if (pts.at(-1) !== e.pt) pts.push(e.pt)
-    if (fillColor.value) editPaths([...basePaths.value, { id: 'draft', cmds: brushCmds(pts, brushSize.value / pxScale(), 1 / pxScale()), fill: fillColor.value }])
+    if (fillColor.value) {
+      const cmds = brushCmds(pts, brushSize.value / pxScale(), 1 / pxScale())
+      editPaths([...basePaths.value, { id: 'draft', cmds, fill: fillFor(fillColor.value, cmds) }])
+    }
   },
   up() {
-    if (fillColor.value) editPaths([...basePaths.value, { id: newId(), cmds: brushCmds(pts, brushSize.value / pxScale(), 1.5 / pxScale()), fill: fillColor.value }], true)
+    if (fillColor.value) {
+      const cmds = brushCmds(pts, brushSize.value / pxScale(), 1.5 / pxScale())
+      editPaths([...basePaths.value, { id: newId(), cmds, fill: fillFor(fillColor.value, cmds) }], true)
+    }
   },
 }
 
@@ -108,7 +115,7 @@ export function finishPen(close = false) {
   if (list.length < 2) return revert()
   const cmds = penCmds(list, close)
   const made: Path[] = []
-  if (close && fillColor.value) made.push({ id: newId(), cmds, fill: fillColor.value })
+  if (close && fillColor.value) made.push({ id: newId(), cmds, fill: fillFor(fillColor.value, cmds) })
   if (stroke()) made.push({ id: newId(), cmds, stroke: stroke() })
   made.length ? editPaths([...basePaths.value, ...made], true) : revert()
 }
@@ -223,12 +230,12 @@ const paintBucket: StageTool = {
     if (!color) return
     const h = hitPart(e.pt)
     const list = basePaths.value
-    if (h?.part === 'fill') return editPaths(list.map((p) => (p.id === h.path.id ? { ...p, fill: color } : p)), true)
+    if (h?.part === 'fill') return editPaths(list.map((p) => (p.id === h.path.id ? { ...p, fill: fillFor(color, p.cmds) } : p)), true)
     const reach = touchReach()
     const ring = [...list].reverse().find((p) => p.stroke && closed(p) && scratch.isPointInPath(path2d(p.cmds), e.pt.x, e.pt.y, 'evenodd') && !hitPath(p, e.pt, reach))
     if (!ring || list.some((p) => p.fill && sameShape(p, ring))) return
     const at = list.indexOf(ring) // fills sit beneath their outline
-    editPaths([...list.slice(0, at), { id: newId(), cmds: ring.cmds, fill: color }, ...list.slice(at)], true)
+    editPaths([...list.slice(0, at), { id: newId(), cmds: ring.cmds, fill: fillFor(color, ring.cmds) }, ...list.slice(at)], true)
   },
 }
 

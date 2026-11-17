@@ -2,6 +2,7 @@ import { keyframeAt, type Cmd, type Doc, type Instance, type Item, type Path, ty
 import { timelineLength } from './timeline'
 import { itemsAt } from './tween'
 import { drawText } from './text'
+import { fillPath } from './fill'
 import { combine, effectTransform, isNoColor, transformColor, type ColorTransform } from './color'
 
 // Paths are immutable, so a built Path2D can be cached against the command array.
@@ -34,10 +35,7 @@ export function drawPath(ctx: CanvasRenderingContext2D, path: Path, outline?: st
     ctx.stroke(p)
     return
   }
-  if (path.fill) {
-    ctx.fillStyle = paint(path.fill)
-    ctx.fill(p, 'evenodd')
-  }
+  if (path.fill) fillPath(ctx, p, path.fill, ct)
   if (path.stroke) {
     ctx.strokeStyle = paint(path.stroke.color)
     ctx.lineWidth = path.stroke.width

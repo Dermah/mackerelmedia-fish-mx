@@ -1,4 +1,5 @@
 import { batch, computed, effect, signal } from '@preact/signals'
+import { fillFor, isGradient, type Fill } from '../core/fill'
 import { identity, multiply, scaleOf, translation } from '../core/matrix'
 import {
   emptyDoc, getItems, getPaths, parseDoc, setItems, setPaths, timelineOf,
@@ -217,7 +218,7 @@ export const refit = () => (!fit || fit.view === view.value) && showFrame(fit?.z
 
 // Current colours (null = no colour). Changing one also recolours the selection, as in Flash.
 export const strokeColor = signal<string | null>('#000000')
-export const fillColor = signal<string | null>('#0066cc')
+export const fillColor = signal<Fill | null>('#0066cc')
 export const strokeWidth = signal(1)
 /** Brush and Eraser sizes in screen pixels, as Flash's size menus were (they don't change with zoom). */
 export const brushSize = signal(8)
@@ -232,11 +233,12 @@ const editSelected = (fn: (p: Path) => Path) => {
   const sel = selection.value
   if (basePaths.value.some((p) => sel.has(p.id))) editPaths(basePaths.value.map((p) => (sel.has(p.id) ? fn(p) : p)), true)
 }
-export function setColor(which: 'stroke' | 'fill', c: string | null) {
+export function setColor(which: 'stroke' | 'fill', c: Fill | null) {
   activeColor.value = which
-  ;(which === 'stroke' ? strokeColor : fillColor).value = c
+  if (which === 'stroke' && isGradient(c)) return // lines are solid
+  ;(which === 'stroke' ? strokeColor : fillColor).value = c as string
   if (!c) return
-  editSelected((p) => (which === 'fill' ? (p.fill ? { ...p, fill: c } : p) : p.stroke ? { ...p, stroke: { ...p.stroke, color: c } } : p))
+  editSelected((p) => (which === 'fill' ? (p.fill ? { ...p, fill: isGradient(c) && isGradient(p.fill) ? { ...c, matrix: p.fill.matrix } : fillFor(c, p.cmds) } : p) : p.stroke ? { ...p, stroke: { ...p.stroke, color: c as string } } : p))
 }
 export function setStrokeWidth(w: number) {
   if (!(w > 0)) return

@@ -1,5 +1,6 @@
 // The document model: plain JSON, immutable, saved as a .fish file.
 import type { ColorEffect } from './color'
+import type { Fill } from './fill'
 import type { Matrix } from './matrix'
 import { itemsAt, type Tween } from './tween'
 
@@ -15,7 +16,7 @@ export type Cmd =
   | ['Z']
 
 export type Stroke = { color: string; width: number }
-export type Path = { id: string; cmds: Cmd[]; fill?: string; stroke?: Stroke }
+export type Path = { id: string; cmds: Cmd[]; fill?: Fill; stroke?: Stroke }
 
 // Raw drawing on a keyframe. Fills and outlines are separate paths, as in Flash,
 // so a fill can be selected and dragged away from its outline.
@@ -162,7 +163,12 @@ export function parseDoc(text: string): Doc {
         for (const p of list(item.paths, 'bad shape')) {
           if (typeof p?.id !== 'string') bad('bad path')
           for (const c of list(p.cmds, 'bad path')) if (!Array.isArray(c) || arity[c[0]] !== c.length || !c.slice(1).every(num)) bad('bad path command')
-          if (p.fill !== undefined && typeof p.fill !== 'string') bad('bad fill')
+          const f = p.fill
+          const color = (c: unknown) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
+          if (f !== undefined && typeof f !== 'string' && !(
+            ['linear', 'radial'].includes(f?.kind) && Array.isArray(f.matrix) && f.matrix.length === 6 && f.matrix.every(num) &&
+            Array.isArray(f.stops) && f.stops.length >= 1 && f.stops.length <= 16 && f.stops.every((s: any) => num(s?.at) && color(s.color))
+          )) bad('bad fill')
           if (p.stroke !== undefined && (typeof p.stroke?.color !== 'string' || !(p.stroke.width > 0))) bad('bad stroke')
         }
         continue

@@ -1,5 +1,6 @@
 import { bounds, union } from './geom'
 import { textSize } from './text'
+import { transformFill } from './fill'
 import { identity, multiply, scaleOf, transformCmds, transformRect, translation, type Matrix } from './matrix'
 import { getItems, keyframeAt, newId, newLayer, setItems, type Doc, type Group, type Instance, type Item, type Loc, type Path, type Rect, type Shape, type SymbolKind, type Timeline } from './model'
 
@@ -32,7 +33,7 @@ export function mapSelection(
 }
 
 export const transformSelection = (items: Item[], sel: Set<string>, m: Matrix) =>
-  mapSelection(items, sel, (p) => ({ ...p, cmds: transformCmds(p.cmds, m) }), (i) => ({ ...i, matrix: multiply(m, i.matrix) }))
+  mapSelection(items, sel, (p) => ({ ...p, cmds: transformCmds(p.cmds, m), ...(p.fill && { fill: transformFill(p.fill, m) }) }), (i) => ({ ...i, matrix: multiply(m, i.matrix) }))
 export const deleteSelection = (items: Item[], sel: Set<string>) => mapSelection(items, sel, () => null, () => null)
 
 const unite = (rects: (Rect | null)[]) => rects.filter((r): r is Rect => !!r).reduce<Rect | null>((a, b) => (a ? union(a, b) : b), null)

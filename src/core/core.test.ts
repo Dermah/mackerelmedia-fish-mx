@@ -93,3 +93,15 @@ test('anchorPoints skips the closing duplicate; moveAnchor carries handles and t
   expect(m[1][1]).toBe((oval[1][1] as number) + 5) // outgoing handle followed
   expect(m[4][3]).toBe((oval[4][3] as number) + 5) // incoming handle of the closing segment followed
 })
+
+test('gradient fills fit the shape, follow its transforms, and survive a save', async () => {
+  const { fillFor, transformFill } = await import('./fill')
+  const { rectCmds } = await import('./geom')
+  const { parseDoc, emptyDoc, setPaths } = await import('./model')
+  const g = { kind: 'radial' as const, stops: [{ at: 0, color: '#ffffff' }, { at: 1, color: '#000000' }], matrix: [1, 0, 0, 1, 0, 0] as [number, number, number, number, number, number] }
+  const f = fillFor(g, rectCmds({ x: 10, y: 20 }, { x: 50, y: 40 }))
+  expect(typeof f === 'object' && f.matrix).toEqual([20, 0, 0, 10, 30, 30])
+  expect(typeof f === 'object' && (transformFill(f, [1, 0, 0, 1, 5, 0]) as typeof g).matrix[4]).toBe(35)
+  const d = setPaths(emptyDoc(), { scene: 0, layer: 0, frame: 0 }, [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 1, y: 1 }), fill: f }])
+  expect(parseDoc(JSON.stringify(d))).toEqual(d)
+})

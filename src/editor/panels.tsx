@@ -9,6 +9,8 @@ import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
 import { Icon } from './icons'
 import type { ColorEffect } from '../core/color'
+import { fillCss, isGradient } from '../core/fill'
+import { signal } from '@preact/signals'
 import type { Instance, Text } from '../core/model'
 import { fonts } from '../core/text'
 import { setTween } from '../core/timeline'
@@ -298,9 +300,78 @@ function Library() {
   )
 }
 
+const toHex = (rgb: number[]) => '#' + rgb.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')
+const toRgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+function hsl(h: number, s: number, l: number) {
+  const k = (n: number) => (n + h / 30) % 12
+  const a = s * Math.min(l, 1 - l)
+  return toHex([0, 8, 4].map((n) => 255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)))))
+}
+function toHsl(hex: string) {
+  const [r, g, b] = toRgb(hex).map((v) => v / 255)
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0
+  const h = !d ? 0 : max === r ? 60 * (((g - b) / d + 6) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4)
+  return { h, s, l }
+}
+/** Pointer position inside an element as 0..1 fractions, for the colour picker areas. */
+const frac = (e: PointerEvent) => {
+  const r = (e.currentTarget as Element).getBoundingClientRect()
+  return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) }
+}
+const dragOn = (fn: (e: PointerEvent) => void) => ({
+  onPointerDown: (e: PointerEvent) => ((e.currentTarget as Element).setPointerCapture(e.pointerId), fn(e)),
+  onPointerMove: (e: PointerEvent) => e.buttons && fn(e),
+})
+
+const gradientStop = signal(0) // which gradient pointer the Mixer is editing
+
+// Color Mixer: edits the stroke or fill (whichever was used last). Fills can be Solid, Linear or Radial;
+// for gradients the colour controls edit the selected pointer on the gradient bar.
 function ColorMixer() {
-  const c = (activeColor.value === 'stroke' ? strokeColor : fillColor).value
-  const rgb = c ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : ['', '', '']
+  const which = activeColor.value
+  const c = (which === 'stroke' ? strokeColor : fillColor).value
+  const g = isGradient(c) ? c : null
+  const at = g ? Math.min(gradientStop.value, g.stops.length - 1) : 0
+  const cur = g ? g.stops[at].color : (c as string | null)
+  const set = (hex: string) => (g ? setColor('fill', { ...g, stops: g.stops.map((s, i) => (i === at ? { ...s, color: hex } : s)) }) : setColor(which, hex))
+  const setKind = (kind: string) => {
+    if (kind === 'solid') return setColor('fill', cur ?? '#000000')
+    const stops = g?.stops ?? [{ at: 0, color: '#ffffff' }, { at: 1, color: cur ?? '#000000' }]
+    gradientStop.value = 0
+    setColor('fill', { kind: kind as 'linear' | 'radial', stops, matrix: g?.matrix ?? [1, 0, 0, 1, 0, 0] })
+  }
+  const rgb = cur ? toRgb(cur) : null
+  const tone = cur ? toHsl(cur) : { h: 0, s: 0, l: 0.5 }
+  // gradient bar: drag a pointer along to move it, down off the bar to remove it; tap the bar to add one
+  const grabStop = (i: number) => (e: PointerEvent) => {
+    e.stopPropagation()
+    gradientStop.value = i
+    const bar = (e.currentTarget as Element).parentElement!
+    const r = bar.getBoundingClientRect()
+    const move = (ev: PointerEvent) => {
+      const now = fillColor.value
+      if (!isGradient(now)) return
+      const x = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width))
+      setColor('fill', { ...now, stops: now.stops.map((s, j) => (j === i ? { ...s, at: x } : s)) })
+    }
+    const up = (ev: PointerEvent) => {
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', up)
+      const now = fillColor.value
+      if (isGradient(now) && ev.clientY - r.bottom > 30 && now.stops.length > 2) {
+        gradientStop.value = 0
+        setColor('fill', { ...now, stops: now.stops.filter((_, j) => j !== i) })
+      }
+    }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+  }
+  const addStop = (e: PointerEvent) => {
+    if (!g || g.stops.length >= 16) return
+    gradientStop.value = g.stops.length
+    setColor('fill', { ...g, stops: [...g.stops, { at: frac(e).x, color: cur ?? '#000000' }] })
+  }
   return (
     <div class="mixer">
       <div class="mixer-top">
@@ -308,19 +379,32 @@ function ColorMixer() {
           <ColorButton which="stroke" icon="pencil" />
           <ColorButton which="fill" icon="paintBucket" />
         </div>
-        <select class="field" disabled><option>Solid</option></select>
+        <select class="field" aria-label="Fill style" disabled={which === 'stroke'} value={g?.kind ?? 'solid'} onChange={(e) => setKind(e.currentTarget.value)}>
+          <option value="solid">Solid</option>
+          <option value="linear">Linear</option>
+          <option value="radial">Radial</option>
+        </select>
         <div class="mixer-rgb">
           {['R', 'G', 'B'].map((k, i) => (
-            <label>{k}: <input class="field" value={rgb[i]} size={4} readOnly /></label>
+            <label>{k}: <input class="field" aria-label={k} value={rgb?.[i] ?? ''} size={4} disabled={!rgb}
+              onChange={(e) => rgb && set(toHex(rgb.map((v, j) => (j === i ? +e.currentTarget.value || 0 : v))))} /></label>
           ))}
           <label>Alpha: <input class="field" value="100%" size={4} readOnly /></label>
         </div>
       </div>
       <div class="mixer-pick">
-        <div class="mixer-hue" />
-        <div class="mixer-bright" />
+        <div class="mixer-hue" {...dragOn((e) => { const f = frac(e); set(hsl(f.x * 360, 1 - f.y, 0.5)) })} />
+        <div class="mixer-bright" {...dragOn((e) => set(hsl(tone.h, tone.s, 1 - frac(e).y)))} />
       </div>
-      <input class="field" value={c?.toUpperCase() ?? ''} size={8} readOnly />
+      {g && (
+        <div class="mixer-gradient" style={`background:${fillCss({ ...g, kind: 'linear' })}`} onPointerDown={addStop}>
+          {g.stops.map((s, i) => (
+            <i class={'mixer-stop' + (i === at ? ' active' : '')} style={`left:${s.at * 100}%;--c:${s.color}`} onPointerDown={grabStop(i)} />
+          ))}
+        </div>
+      )}
+      <input class="field" aria-label="Hex colour" value={cur?.toUpperCase() ?? ''} size={8}
+        onChange={(e) => { const v = e.currentTarget.value.trim(); /^#?[0-9a-f]{6}$/i.test(v) ? set((v[0] === '#' ? v : '#' + v).toLowerCase()) : (e.currentTarget.value = cur?.toUpperCase() ?? '') }} />
     </div>
   )
 }

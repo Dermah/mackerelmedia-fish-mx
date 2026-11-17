@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals'
 import { Icon, type IconName } from './icons'
+import { fillCss, type Fill } from '../core/fill'
 import { fillColor, setColor, strokeColor } from './state'
 
 // Web-safe 216 laid out in six 6x6 blocks, plus a column of greys and primaries, as in Flash.
@@ -17,8 +18,8 @@ addEventListener('keydown', (e) => e.key === 'Escape' && (popup.value = null))
 
 const current = (w: Which) => (w === 'stroke' ? strokeColor : fillColor).value
 
-export const Swatch = ({ color }: { color: string | null }) => (
-  <span class={'swatch' + (color ? '' : ' none')} style={color ? `background-color:${color}` : ''} />
+export const Swatch = ({ color }: { color: Fill | null }) => (
+  <span class={'swatch' + (color ? '' : ' none')} style={color ? `background:${fillCss(color)}` : ''} />
 )
 
 /** A stroke or fill swatch that opens the palette popup. */
@@ -51,7 +52,7 @@ export function ColorPopup() {
     <div class="color-popup" style={`left:${left}px;top:${top}px`} onPointerDown={(e) => e.stopPropagation()}>
       <div class="color-popup-top">
         <Swatch color={current(p.which)} />
-        <span class="field">{current(p.which)?.toUpperCase() ?? 'None'}</span>
+        <span class="field">{(() => { const c = current(p.which); return !c ? 'None' : typeof c === 'string' ? c.toUpperCase() : 'Gradient' })()}</span>
         <span class="spacer" />
         <button class="tool" title="No Color" aria-label="No Color" onClick={() => pick(null)}>
           <Icon name="noColor" />
