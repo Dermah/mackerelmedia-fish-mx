@@ -66,17 +66,22 @@ export function clearKeyframe(l: Layer, frame: number): Layer {
 }
 
 /**
- * Drag a frame along its layer. A keyframe moves: its artwork lands on `to` and the frame it left
- * goes back to being part of the span before it. An ordinary frame is copied: `to` becomes a
- * keyframe showing the same artwork and the source is untouched.
+ * Drag a frame to another frame, on the same layer or another. A keyframe moves: its artwork
+ * lands on the target and the frame it left goes back to being part of the span before it.
+ * An ordinary frame is copied: the target becomes a keyframe showing the same artwork and the
+ * source is untouched. Locked target layers refuse the drop.
  */
-export function moveFrame(l: Layer, from: number, to: number): Layer {
-  const k = keyframeAt(l, from)
-  if (!k || from === to) return l
+export function moveFrame(doc: Doc, scene: number, fromLayer: number, from: number, toLayer: number, to: number): Doc {
+  const layers = doc.scenes[scene].timeline.layers
+  const k = keyframeAt(layers[fromLayer], from)
+  if (!k || !layers[toLayer] || layers[toLayer].locked || (fromLayer === toLayer && from === to)) return doc
   const isKey = k.index === from
   const items = isKey ? k.items : copyItems(k.items)
-  const made = insertKeyframe(isKey ? clearKeyframe(l, from) : l, to, true)
-  return { ...made, keyframes: made.keyframes.map((x) => (x.index === to ? { ...x, items } : x)) }
+  const lifted = isKey ? updateLayer(doc, scene, fromLayer, (l) => clearKeyframe(l, from)) : doc
+  return updateLayer(lifted, scene, toLayer, (l) => {
+    const made = insertKeyframe(l, to, true)
+    return { ...made, keyframes: made.keyframes.map((x) => (x.index === to ? { ...x, items } : x)) }
+  })
 }
 
 const layerColors = ['#4f80ff', '#9933cc', '#4fff4f', '#ff800a', '#ff4fff', '#4fffff', '#808000']
