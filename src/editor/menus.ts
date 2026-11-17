@@ -1,0 +1,203 @@
+// Menu bar contents. One item per line: "Label<tab>Shortcut", "-" is a separator,
+// a trailing ">" marks a submenu. Everything is disabled until a feature wires it up.
+const m = (title: string, items: string) => [title, items.trim().split('\n').map((s) => s.trim())] as const
+
+export const menus = [
+  m('File', `
+    New\tCtrl+N
+    New From Template...
+    Open...\tCtrl+O
+    Open as Library...\tCtrl+Shift+O
+    Close\tCtrl+W
+    -
+    Save\tCtrl+S
+    Save As...\tCtrl+Shift+S
+    Save As Template...
+    Revert
+    -
+    Import...\tCtrl+R
+    Import to Library...
+    Export Movie...\tCtrl+Alt+Shift+S
+    Export Image...
+    -
+    Publish Settings...\tCtrl+Shift+F12
+    Publish Preview>
+    Publish\tShift+F12
+    -
+    Page Setup...
+    Print Preview
+    Print...\tCtrl+P
+    -
+    Send...
+    -
+    Exit\tCtrl+Q`),
+  m('Edit', `
+    Undo\tCtrl+Z
+    Redo\tCtrl+Y
+    -
+    Cut\tCtrl+X
+    Copy\tCtrl+C
+    Paste\tCtrl+V
+    Paste in Place\tCtrl+Shift+V
+    Paste Special...
+    Clear\tBackspace
+    -
+    Duplicate\tCtrl+D
+    Select All\tCtrl+A
+    Deselect All\tCtrl+Shift+A
+    -
+    Cut Frames\tCtrl+Alt+X
+    Copy Frames\tCtrl+Alt+C
+    Paste Frames\tCtrl+Alt+V
+    Clear Frames\tAlt+Backspace
+    Select All Frames\tCtrl+Alt+A
+    -
+    Edit Symbols\tCtrl+E
+    Edit Selected
+    Edit in Place
+    Edit All
+    -
+    Preferences...
+    Keyboard Shortcuts...
+    Font Mapping...`),
+  m('View', `
+    Goto>
+    -
+    Zoom In\tCtrl+=
+    Zoom Out\tCtrl+-
+    Magnification>
+    -
+    Outlines\tCtrl+Alt+Shift+O
+    Fast\tCtrl+Alt+Shift+F
+    Antialias\tCtrl+Alt+Shift+A
+    Antialias Text\tCtrl+Alt+Shift+T
+    -
+    Timeline\tCtrl+Alt+T
+    Work Area\tCtrl+Shift+W
+    -
+    Rulers\tCtrl+Alt+Shift+R
+    Grid>
+    Guides>
+    -
+    Snap to Objects\tCtrl+Shift+/
+    Snap to Pixels
+    -
+    Show Shape Hints\tCtrl+Alt+H
+    -
+    Hide Edges\tCtrl+H
+    Hide Panels\tF4`),
+  m('Insert', `
+    Convert to Symbol...\tF8
+    New Symbol...\tCtrl+F8
+    -
+    Layer
+    Layer Folder
+    Motion Guide
+    -
+    Frame\tF5
+    Remove Frames\tShift+F5
+    -
+    Keyframe\tF6
+    Blank Keyframe\tF7
+    Clear Keyframe\tShift+F6
+    -
+    Create Motion Tween
+    -
+    Scene
+    Remove Scene`),
+  m('Modify', `
+    Layer...
+    Scene...\tShift+F2
+    Document...\tCtrl+J
+    -
+    Smooth
+    Straighten
+    Optimize...\tCtrl+Alt+Shift+C
+    Shape>
+    -
+    Swap Symbol...
+    Duplicate Symbol...
+    Swap Bitmap...
+    Trace Bitmap...
+    -
+    Transform>
+    Arrange>
+    Align>
+    -
+    Frames>
+    -
+    Group\tCtrl+G
+    Ungroup\tCtrl+Shift+G
+    -
+    Break Apart\tCtrl+B
+    Distribute to Layers\tCtrl+Shift+D`),
+  m('Text', `
+    Font>
+    Size>
+    Style>
+    Align>
+    Tracking>
+    -
+    Scrollable`),
+  m('Control', `
+    Play\tEnter
+    Rewind\tCtrl+Alt+R
+    Step Forward\t.
+    Step Backward\t,
+    -
+    Test Movie\tCtrl+Enter
+    Debug Movie\tCtrl+Shift+Enter
+    Test Scene\tCtrl+Alt+Enter
+    -
+    Loop Playback
+    Play All Scenes
+    -
+    Enable Simple Frame Actions\tCtrl+Alt+F
+    Enable Simple Buttons\tCtrl+Alt+B
+    Mute Sounds\tCtrl+Alt+M
+    Enable Live Preview`),
+  m('Window', `
+    New Window\tCtrl+Alt+N
+    -
+    Toolbars>
+    Tools\tCtrl+F2
+    Timeline\tCtrl+Alt+T
+    Properties\tCtrl+F3
+    Answers\tAlt+F1
+    -
+    Align\tCtrl+K
+    Color Mixer\tShift+F9
+    Color Swatches\tCtrl+F9
+    Info\tCtrl+I
+    Scene\tShift+F2
+    Transform\tCtrl+T
+    -
+    Actions\tF9
+    Debugger\tShift+F4
+    Movie Explorer\tAlt+F3
+    Reference\tShift+F1
+    Output\tF2
+    -
+    Accessibility\tAlt+F2
+    Components\tCtrl+F7
+    Component Parameters\tAlt+F7
+    Library\tF11
+    Common Libraries>
+    -
+    Panel Sets>
+    Save Panel Layout...
+    Close All Panels
+    -
+    Cascade
+    Tile`),
+  m('Help', `
+    Using Fish\tF1
+    ActionScript Dictionary
+    Lessons>
+    Tutorials>
+    -
+    What's New
+    Welcome
+    -
+    About Mackerelmedia Fish MX`),
+]
