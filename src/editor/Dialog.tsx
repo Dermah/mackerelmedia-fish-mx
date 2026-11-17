@@ -115,6 +115,44 @@ export function DocumentDialog() {
   )
 }
 
+const scaleRotate = signal<((scale: number, degrees: number) => void) | null>(null)
+/** Modify > Transform > Scale and Rotate (Ctrl+Alt+S): exact scale and rotation for the selection. */
+export const askScaleRotate = (done: (scale: number, degrees: number) => void) => (scaleRotate.value = done)
+
+export function ScaleRotateDialog() {
+  const done = scaleRotate.value
+  if (!done) return null
+  const close = () => (scaleRotate.value = null)
+  const submit = (e: Event) => {
+    e.preventDefault()
+    const data = new FormData(e.currentTarget as HTMLFormElement)
+    const scale = +data.get('scale')!, deg = +data.get('rotate')!
+    close()
+    if (scale > 0 && Number.isFinite(deg)) done(scale / 100, deg)
+  }
+  return (
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Scale and Rotate" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && close())}>
+      <form class="dialog" onSubmit={submit}>
+        <div class="titlebar">
+          <span>Scale and Rotate</span>
+          <span class="spacer" />
+          <i class="wbtn" role="button" aria-label="Close" onClick={close}>×</i>
+        </div>
+        <div class="dialog-body">
+          <label for="sr-scale">Scale:</label>
+          <span><input id="sr-scale" class="field" name="scale" type="number" min="1" step="any" size={5} value={100} ref={(el) => el?.select()} /> %</span>
+          <label for="sr-rotate">Rotate:</label>
+          <span><input id="sr-rotate" class="field" name="rotate" type="number" step="any" size={5} value={0} /> degrees</span>
+          <div class="dialog-buttons">
+            <button class="btn" type="submit">OK</button>
+            <button class="btn" type="button" onClick={close}>Cancel</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  )
+}
+
 const layerOpen = signal<number | null>(null)
 /** Modify > Layer (or double-click a layer's icon): name, show, lock, outline colour. */
 export const askLayer = (index = loc.value.layer) => (layerOpen.value = index)

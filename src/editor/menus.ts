@@ -205,7 +205,7 @@ export const menus = [
     About Mackerelmedia Fish MX`),
 ]
 
-/** Submenu contents, by the label of the item that opens them. Submenus not listed stay greyed. */
+/** Submenu contents, by the label of the item that opens them (or 'Menu/label' where labels repeat). Submenus not listed stay greyed. */
 export const submenus: Record<string, string[]> = {
   Transform: [
     'Free Transform', 'Distort', 'Envelope', 'Scale', 'Rotate and Skew', 'Scale and Rotate...\tCtrl+Alt+S', '-',
@@ -214,6 +214,8 @@ export const submenus: Record<string, string[]> = {
   Arrange: ['Bring to Front\tCtrl+Shift+Up', 'Bring Forward\tCtrl+Up', 'Send Backward\tCtrl+Down', 'Send to Back\tCtrl+Shift+Down', '-', 'Lock\tCtrl+Alt+L', 'Unlock All\tCtrl+Alt+Shift+L'],
   Font: fonts,
   Size: textSizes.map(String),
+  'Text/Align': ['Align Left\tCtrl+Shift+L', 'Align Center\tCtrl+Shift+C', 'Align Right\tCtrl+Shift+R', 'Justify\tCtrl+Shift+J'],
+  Tracking: ['Increase\tCtrl+Alt+Right', 'Decrease\tCtrl+Alt+Left', 'Reset\tCtrl+Alt+Up'],
   Style: ['Plain\tCtrl+Shift+P', 'Bold\tCtrl+Shift+B', 'Italic\tCtrl+Shift+I'],
   Frames: ['Reverse', 'Synchronize Symbols', 'Convert to Keyframes\tF6', 'Convert to Blank Keyframes\tF7'],
   Magnification: ['25%', '50%', '100%\tCtrl+1', '200%', '400%', '800%', '-', 'Show Frame\tCtrl+2', 'Show All\tCtrl+3'],

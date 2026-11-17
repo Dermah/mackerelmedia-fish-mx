@@ -182,7 +182,8 @@ function hitAny(list: Item[], pt: Point, reach: number, depth = 0): boolean {
 /** The topmost selectable thing under `pt`: a group or instance, else a raw path. */
 function hit(pt: Point): Path | Exclude<Item, { type: 'shape' }> | undefined {
   const reach = touchReach()
-  for (const item of [...items.value].reverse()) if (item.type !== 'shape' && hitAny([item], pt, reach)) return item
+  // locked groups and symbols (Modify > Arrange > Lock) can't be picked
+  for (const item of [...items.value].reverse()) if (item.type !== 'shape' && !item.locked && hitAny([item], pt, reach)) return item
   return [...paths.value].reverse().find((p) => hitPath(p, pt, reach))
 }
 
@@ -292,7 +293,7 @@ function lassoSelect(pts: Point[]) {
   const sel = new Set(lassoShift ? selection.value : [])
   selectCut(pts.map((p, i) => [i ? 'L' : 'M', p.x, p.y] as Cmd).concat([['Z']]), sel)
   for (const item of items.value) {
-    if (item.type !== 'shape') {
+    if (item.type !== 'shape' && !item.locked) {
       const b = itemBounds(doc.value, item)
       if (b && inside(b)) sel.add(item.id)
     }
@@ -489,7 +490,7 @@ const arrow: StageTool = {
       const sel = new Set(start.shift ? selection.value : [])
       selectCut(boxCmds({ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h }), sel)
       for (const item of items.value) {
-        if (item.type !== 'shape') {
+        if (item.type !== 'shape' && !item.locked) {
           const b = itemBounds(doc.value, item)
           if (b && contains(box, b)) sel.add(item.id)
         }

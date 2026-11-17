@@ -8,10 +8,10 @@ import { fonts } from '../core/text'
 import { neighbours, smoothCmds, straightenCmds } from '../core/geom'
 import { finishPen, penBusy } from './stageTools'
 import { publish, testing } from './TestMovie'
-import { rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
+import { multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
 import { emptyDoc, getItems, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
 import { addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
-import { askDocument, askLayer, askSymbol, showAbout } from './Dialog'
+import { askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool, items, enterEdit, snapOn, textStyle, floatPaths,
@@ -25,7 +25,7 @@ const clear = () => {
   edit(deleteSelection(baseItems.value, sel))
   selection.value = new Set()
 }
-const selectAll = () => (selection.value = new Set(baseItems.value.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id]))))
+const selectAll = () => (selection.value = new Set(baseItems.value.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : i.locked ? [] : [i.id]))))
 const deselect = () => (selection.value = new Set())
 
 // An in-app clipboard (Flash's stage clipboard didn't reach other programs either).
@@ -313,6 +313,16 @@ export const actions: Record<string, () => void> = {
   Scale: () => (tool.value = 'freeTransform'),
   'Rotate and Skew': () => (tool.value = 'freeTransform'),
   'Rotate 90° CW': turn((c) => rotateAbout(Math.PI / 2, c)),
+  'Scale and Rotate...': () => selection.value.size && askScaleRotate((k, deg) => turn((c) => multiply(rotateAbout((deg * Math.PI) / 180, c), scaleAbout(k, k, c)))()),
+  Lock: () => (edit(mapSelection(baseItems.value, selection.value, (p) => p, (i) => ({ ...i, locked: true }))), deselect()),
+  'Unlock All': () => edit(baseItems.value.map((i) => (i.type !== 'shape' && i.locked ? { ...i, locked: false } : i))),
+  'Align Left': setText({ align: 'left' }),
+  'Align Center': setText({ align: 'center' }),
+  'Align Right': setText({ align: 'right' }),
+  Justify: setText({ align: 'justify' }),
+  Increase: () => setText({ tracking: (textNow().tracking ?? 0) + 1 })(),
+  Decrease: () => setText({ tracking: (textNow().tracking ?? 0) - 1 })(),
+  Reset: setText({ tracking: 0 }),
   'Rotate 90° CCW': turn((c) => rotateAbout(-Math.PI / 2, c)),
   'Flip Vertical': turn((c) => scaleAbout(1, -1, c)),
   'Flip Horizontal': turn((c) => scaleAbout(-1, 1, c)),
@@ -402,6 +412,10 @@ export const checks: Record<string, () => boolean> = {
   ...Object.fromEntries(fonts.map((f) => [f, () => textNow().font === f])),
   ...Object.fromEntries(textSizes.map((n) => [String(n), () => textNow().size === n])),
   Plain: () => !textNow().bold && !textNow().italic,
+  'Align Left': () => (textNow().align ?? 'left') === 'left',
+  'Align Center': () => textNow().align === 'center',
+  'Align Right': () => textNow().align === 'right',
+  Justify: () => textNow().align === 'justify',
   Bold: () => !!textNow().bold,
   Italic: () => !!textNow().italic,
   'Hide Panels': () => hidePanels.value,
@@ -424,6 +438,15 @@ addEventListener('keydown', (e) => {
   const run =
     // longest modifier combinations first: Ctrl+Alt+Shift+O must not reach Ctrl+O
     ctrl && e.altKey && e.shiftKey && k === 'o' ? actions.Outlines
+    : ctrl && e.altKey && k === 's' ? actions['Scale and Rotate...']
+    : ctrl && e.altKey && k === 'l' ? actions[e.shiftKey ? 'Unlock All' : 'Lock']
+    : ctrl && e.shiftKey && k === 'l' ? actions['Align Left']
+    : ctrl && e.shiftKey && k === 'c' ? actions['Align Center']
+    : ctrl && e.shiftKey && k === 'r' ? actions['Align Right']
+    : ctrl && e.shiftKey && k === 'j' ? actions.Justify
+    : ctrl && e.altKey && e.key === 'ArrowRight' ? actions.Increase
+    : ctrl && e.altKey && e.key === 'ArrowLeft' ? actions.Decrease
+    : ctrl && e.altKey && e.key === 'ArrowUp' ? actions.Reset
     : ctrl && e.shiftKey && e.code === 'Digit9' ? actions['Rotate 90° CW']
     : ctrl && e.shiftKey && e.code === 'Digit7' ? actions['Rotate 90° CCW']
     : ctrl && e.key === 'ArrowUp' ? actions[e.shiftKey ? 'Bring to Front' : 'Bring Forward']

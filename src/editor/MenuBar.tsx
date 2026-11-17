@@ -15,7 +15,7 @@ export function showContext(e: MouseEvent, items: string[], runs?: Runs) {
   context.value = { x: e.clientX, y: e.clientY, items, runs }
 }
 
-function MenuItems({ items, runs }: { items: readonly string[]; runs?: Runs }) {
+function MenuItems({ items, runs, menu }: { items: readonly string[]; runs?: Runs; menu?: string }) {
   return (
     <>
       {items.map((item) => {
@@ -24,14 +24,14 @@ function MenuItems({ items, runs }: { items: readonly string[]; runs?: Runs }) {
         const [label, key] = (sub ? item.slice(0, -1) : item).split('\t')
         const run = !sub && (runs?.[label] ?? actions[label])
         const dyn = sub ? dynamicSubs[label]?.() : undefined
-        const kids = dyn?.items ?? (sub && submenus[label])
+        const kids = dyn?.items ?? (sub && (submenus[`${menu}/${label}`] ?? submenus[label]))
         if (kids)
           return (
             <div class="menu-item has-sub" role="menuitem" aria-haspopup="true" tabIndex={0}>
               <span>{label}</span>
               <span>▸</span>
               <div class="menu sub" role="menu">
-                <MenuItems items={kids} runs={dyn?.runs} />
+                <MenuItems items={kids} runs={dyn?.runs} menu={menu} />
               </div>
             </div>
           )
@@ -63,7 +63,7 @@ export function MenuBar() {
           {title}
           {open.value === i && (
             <div class="menu" role="menu" onPointerDown={(e) => e.stopPropagation()}>
-              <MenuItems items={items} runs={menuRuns[title]} />
+              <MenuItems items={items} runs={menuRuns[title]} menu={title} />
             </div>
           )}
         </div>

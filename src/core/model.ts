@@ -23,11 +23,17 @@ export type Path = { id: string; cmds: Cmd[]; fill?: Fill; stroke?: Stroke }
 export type Shape = { type: 'shape'; id: string; paths: Path[] }
 /** Items held together and transformed as one; its contents are in the group's own coordinates. */
 /** `pivot` on groups, instances and text: the transformation point (what Free Transform and tweens turn about), in the item's own coordinates. */
-export type Group = { type: 'group'; id: string; matrix: Matrix; items: Item[]; pivot?: Point }
+export type Group = { type: 'group'; id: string; matrix: Matrix; items: Item[]; pivot?: Point; locked?: boolean }
 /** A placed copy of a library symbol. Graphic instances play in step with their parent timeline. */
-export type Instance = { type: 'instance'; id: string; symbolId: string; matrix: Matrix; firstFrame?: number; effect?: ColorEffect; pivot?: Point }
+export type Instance = { type: 'instance'; id: string; symbolId: string; matrix: Matrix; firstFrame?: number; effect?: ColorEffect; pivot?: Point; locked?: boolean }
 /** Static text, top-left at the matrix origin. Lines are separated by newlines. */
-export type Text = { type: 'text'; id: string; matrix: Matrix; text: string; font: string; size: number; color: string; bold?: boolean; italic?: boolean; pivot?: Point }
+export type TextAlign = 'left' | 'center' | 'right' | 'justify'
+export type Text = {
+  type: 'text'; id: string; matrix: Matrix; text: string; font: string; size: number; color: string; bold?: boolean; italic?: boolean; pivot?: Point; locked?: boolean
+  align?: TextAlign
+  /** Extra space between letters, in pixels (Text > Tracking). */
+  tracking?: number
+}
 export type Item = Shape | Group | Instance | Text // grows: Bitmap
 
 export type SymbolKind = 'graphic' | 'movieclip' | 'button'
@@ -176,9 +182,11 @@ export function parseDoc(text: string): Doc {
       }
       if (!Array.isArray(item.matrix) || item.matrix.length !== 6 || !item.matrix.every(num)) bad('bad transform')
       if (item.pivot !== undefined && !(num(item.pivot?.x) && num(item.pivot?.y))) bad('bad transformation point')
+      if (item.locked !== undefined && typeof item.locked !== 'boolean') bad('bad lock')
       if (item.type === 'group') checkItems(item.items, depth + 1)
       else if (item.type === 'text') {
         if (typeof item.text !== 'string' || typeof item.font !== 'string' || !(item.size > 0) || typeof item.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(item.color)) bad('bad text')
+        if ((item.align !== undefined && !['left', 'center', 'right', 'justify'].includes(item.align)) || (item.tracking !== undefined && !num(item.tracking))) bad('bad text')
       }
       else if (item.type === 'instance') {
         if (!Object.hasOwn(library, item.symbolId)) bad('instance of a missing symbol')

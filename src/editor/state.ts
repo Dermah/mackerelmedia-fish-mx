@@ -7,6 +7,7 @@ import { mergeAdd } from '../core/merge'
 import {
   emptyDoc, getItems, getPaths, parseDoc, setItems, setPaths, timelineOf,
   type Doc, type Group, type Instance, type Item, type Loc, type Path, type Point, type Rect,
+  type Text,
 } from '../core/model'
 import { type FrameRange, timelineLength } from '../core/timeline'
 
@@ -247,7 +248,7 @@ export const strokeWidth = signal(1)
 /** Brush and Eraser sizes in screen pixels, as Flash's size menus were (they don't change with zoom). */
 export const brushSize = signal(8)
 /** Text tool settings, used for new text and shown in the Property inspector. */
-export const textStyle = signal({ font: 'Times New Roman', size: 12, color: '#000000', bold: false, italic: false })
+export const textStyle = signal<Pick<Text, 'font' | 'size' | 'color' | 'bold' | 'italic' | 'align' | 'tracking'>>({ font: 'Times New Roman', size: 12, color: '#000000', bold: false, italic: false })
 /** Text being typed on the stage: a new block at `pt`, or the existing item `id`. */
 export const textEdit = signal<{ id: string | null; pt: Point; text: string } | null>(null)
 export const eraserSize = signal(10)

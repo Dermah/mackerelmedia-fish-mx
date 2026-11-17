@@ -16,9 +16,9 @@ let measurer: CanvasRenderingContext2D | null | undefined
 /** Size of a text block in its own coordinates (top-left origin). */
 export function textSize(t: Text) {
   measurer ??= typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d')
-  const lines = t.text.split('\n')
-  if (measurer) measurer.font = fontCss(t)
-  const w = Math.max(...lines.map((l) => (measurer ? measurer.measureText(l).width : l.length * t.size * 0.6)))
+  const lines = t.text.split('\n'), track = t.tracking ?? 0
+  if (measurer) (measurer.font = fontCss(t)), (measurer.letterSpacing = `${track}px`)
+  const w = Math.max(...lines.map((l) => (measurer ? measurer.measureText(l).width : l.length * (t.size * 0.6 + track))))
   return { w, h: lines.length * lineHeight(t) }
 }
 
@@ -26,5 +26,17 @@ export function drawText(ctx: CanvasRenderingContext2D, t: Text, ct?: ColorTrans
   ctx.font = fontCss(t)
   ctx.textBaseline = 'top'
   ctx.fillStyle = ct ? transformColor(ct, t.color) : t.color
-  t.text.split('\n').forEach((line, i) => ctx.fillText(line, 0, i * lineHeight(t) + t.size * 0.1))
+  ctx.letterSpacing = `${t.tracking ?? 0}px`
+  const lines = t.text.split('\n'), w = textSize(t).w
+  lines.forEach((line, i) => {
+    const y = i * lineHeight(t) + t.size * 0.1, lw = ctx.measureText(line).width
+    const words = line.split(' ')
+    if (t.align === 'justify' && i < lines.length - 1 && words.length > 1) {
+      // every line but the last spreads its words across the block's width
+      const gap = (w - words.reduce((n, word) => n + ctx.measureText(word).width, 0)) / (words.length - 1)
+      let x = 0
+      for (const word of words) (ctx.fillText(word, x, y), (x += ctx.measureText(word).width + gap))
+    } else ctx.fillText(line, t.align === 'center' ? (w - lw) / 2 : t.align === 'right' ? w - lw : 0, y)
+  })
+  ctx.letterSpacing = '0px'
 }

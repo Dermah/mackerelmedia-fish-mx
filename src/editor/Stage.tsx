@@ -56,7 +56,7 @@ function TextBox() {
       class="text-edit"
       aria-label="Text"
       spellcheck={false}
-      style={`left:${v.x + at.x * v.zoom}px;top:${v.y + at.y * v.zoom}px;font:${fontCss({ ...style, size: style.size * k })};color:${style.color};line-height:1.2`}
+      style={`left:${v.x + at.x * v.zoom}px;top:${v.y + at.y * v.zoom}px;font:${fontCss({ ...style, size: style.size * k })};color:${style.color};line-height:1.2;text-align:${style.align ?? 'left'};letter-spacing:${(style.tracking ?? 0) * k}px`}
       value={te.text}
       ref={(el) => el?.focus()}
       onInput={(e) => (textEdit.value = { ...te, text: e.currentTarget.value })}
