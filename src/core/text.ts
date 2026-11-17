@@ -40,3 +40,18 @@ export function drawText(ctx: CanvasRenderingContext2D, t: Text, ct?: ColorTrans
   })
   ctx.letterSpacing = '0px'
 }
+
+/** Where each visible letter sits in the block (left-aligned layout for justified lines): Break Apart. */
+export function letters(t: Text): { ch: string; x: number; y: number }[] {
+  const { w } = textSize(t)
+  const width = (s: string) => {
+    if (!measurer) return s.length * (t.size * 0.6 + (t.tracking ?? 0))
+    measurer.font = fontCss(t)
+    measurer.letterSpacing = `${t.tracking ?? 0}px`
+    return measurer.measureText(s).width
+  }
+  return t.text.split('\n').flatMap((line, i) => {
+    const lw = width(line), x0 = t.align === 'center' ? (w - lw) / 2 : t.align === 'right' ? w - lw : 0
+    return [...line].flatMap((ch, j) => (ch.trim() ? [{ ch, x: x0 + width(line.slice(0, j)), y: i * lineHeight(t) }] : []))
+  })
+}

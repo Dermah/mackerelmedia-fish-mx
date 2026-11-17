@@ -4,12 +4,14 @@ import { viewCentre } from './Stage'
 import { showContext, type Runs } from './MenuBar'
 import { addScene, removeScene } from '../core/scenes'
 import { textSizes } from './menus'
-import { fonts } from '../core/text'
+import { drawText, fonts, letters, textSize } from '../core/text'
+import { outlineCmds, traceMask } from '../core/trace'
+import { mergeAdd } from '../core/merge'
 import { neighbours, smoothCmds, straightenCmds } from '../core/geom'
 import { finishPen, penBusy } from './stageTools'
 import { publish, testing } from './TestMovie'
-import { multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
-import { emptyDoc, getItems, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
+import { apply, multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
+import { emptyDoc, getItems, getPaths, type Path, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
 import { addFolder, setLayers, addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './Dialog'
 import {
@@ -232,7 +234,46 @@ const group = () => {
   edit(made.items)
   selection.value = new Set([made.group.id])
 }
+// Break Apart on text: a block of several letters splits into one block per letter; a single letter
+// becomes a filled shape, traced from the letter drawn large (the browser doesn't give font outlines).
+function breakText(texts: Text[]) {
+  const many = texts.filter((t) => letters(t).length > 1)
+  const out = new Set<string>()
+  let list = baseItems.value.flatMap((i): Item[] => {
+    if (i.type !== 'text' || !texts.includes(i)) return [i]
+    if (many.length && !many.includes(i)) return [i]
+    if (!many.length) return []
+    return letters(i).map(({ ch, x, y }) => {
+      const id = newId()
+      out.add(id)
+      return { ...i, id, text: ch, align: undefined, pivot: undefined, matrix: multiply(i.matrix, translation(x, y)) }
+    })
+  })
+  if (!many.length) {
+    // single letters: trace each into a filled path
+    const traced = texts.flatMap((t): Path[] => {
+      const { w, h } = textSize(t), k = Math.min(16, Math.max(2, 160 / t.size)), pad = 2
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.ceil((w + t.size) * k) + 2 * pad
+      canvas.height = Math.ceil((h + t.size * 0.3) * k) + 2 * pad
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      ctx.setTransform(k, 0, 0, k, pad, pad)
+      drawText(ctx, { ...t, color: '#000000', tracking: 0, align: undefined })
+      const a = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+      const loops = traceMask((x, y) => a[(y * canvas.width + x) * 4 + 3] >= 128, canvas.width, canvas.height)
+      const cmds = outlineCmds(loops, 0.6, (p) => apply(t.matrix, { x: (p.x - pad) / k, y: (p.y - pad) / k }))
+      return cmds.length ? [{ id: newId(), cmds, fill: t.color }] : []
+    })
+    const d = setItems(committed.value, loc.value, list)
+    const merged = mergeAdd(getPaths(d, loc.value), traced)
+    commit(setPaths(d, loc.value, merged))
+    traced.forEach((p) => merged.some((q) => q.id === p.id) && out.add(p.id))
+  } else edit(list)
+  selection.value = out
+}
 const release = (instances: boolean) => () => {
+  const texts = baseItems.value.filter((i): i is Text => i.type === 'text' && selection.value.has(i.id))
+  if (texts.length && instances) return breakText(texts)
   const out = breakApart(committed.value, baseItems.value, selection.value, instances)
   if (!out.released.size) return
   edit(out.items)
