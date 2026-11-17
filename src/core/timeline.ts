@@ -146,7 +146,8 @@ function rebuild(l: Layer, cells: (Cell | undefined)[]): Layer {
   for (let f = 0; f < cells.length; f++) {
     // a gap (pasting past the end) extends the span before it, as F5 does
     const c = cells[f] ?? (prev ? { ...prev, f: prev.f + 1 } : { l, k: { index: 0, duration: 0, items: [] }, f: 0 })
-    if (prev && c.k === prev.k && c.f === prev.f + 1) keyframes[keyframes.length - 1].duration++
+    // frames of one keyframe join up again; without a tween every frame looks the same, so in any order (Reverse)
+    if (prev && c.k === prev.k && (c.f === prev.f + 1 || !c.k.tween)) keyframes[keyframes.length - 1].duration++
     // a span cut part-way starts a keyframe there showing the same pose, as F6 does
     else keyframes.push({ ...c.k, index: f, duration: 1, items: c.f === c.k.index ? c.k.items : copyItems(itemsAt(c.l, c.k, c.f)) })
     prev = c
@@ -179,4 +180,10 @@ export const clearFrames = (doc: Doc, at: Loc, r: FrameRange): Doc =>
 export function moveFrames(doc: Doc, at: Loc, r: FrameRange, dl: number, df: number): Doc {
   const clip = copyFrames(doc, at, r)
   return pasteFrames(clearFrames(doc, at, r), at, r.l0 + dl, r.f0 + df, clip)
+}
+
+/** Modify > Frames > Reverse: the frames of the range play backwards. */
+export function reverseFrames(doc: Doc, at: Loc, r: FrameRange): Doc {
+  const clip = copyFrames(doc, at, r).map((l) => rebuild(l, cellsOf(l).reverse()))
+  return pasteFrames(doc, at, r.l0, r.f0, clip)
 }

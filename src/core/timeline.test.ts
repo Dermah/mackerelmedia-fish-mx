@@ -3,7 +3,7 @@ import { rectCmds } from './geom'
 import { emptyDoc, parseDoc, type Layer, type Loc, type Shape } from './model'
 
 const at: Loc = { scene: 0, layer: 0, frame: 0 }
-import { addLayer, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
+import { addLayer, reverseFrames, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
 
 const art = [{ type: 'shape' as const, id: 's', paths: [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 1, y: 1 }), fill: '#f00' }] }]
 const base: Layer = { ...emptyDoc().scenes[0].timeline.layers[0], keyframes: [{ index: 0, duration: 1, items: art }] }
@@ -109,4 +109,10 @@ test('frame ranges copy, paste, clear and move as blocks', () => {
   expect(shape(clearFrames(d, at, r).scenes[0].timeline.layers[0])).toEqual([[0, 2, 1], [2, 5, 0], [7, 3, 0]])
   // drag frames 0-1 three frames right: they leave blanks behind and the art splits around them
   expect(shape(moveFrames(d, at, { l0: 0, l1: 0, f0: 0, f1: 1 }, 0, 3).scenes[0].timeline.layers[0])).toEqual([[0, 2, 0], [2, 1, 1], [3, 2, 1], [5, 5, 0]])
+})
+
+test('reverse plays a range backwards', () => {
+  const l = insertKeyframe(insertFrame(base, 9), 5, true) // art 0-4, blank 5-9
+  const d = updateLayer(emptyDoc(), at, 0, () => l)
+  expect(shape(reverseFrames(d, at, { l0: 0, l1: 0, f0: 0, f1: 9 }).scenes[0].timeline.layers[0])).toEqual([[0, 5, 0], [5, 5, 1]])
 })

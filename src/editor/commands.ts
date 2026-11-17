@@ -9,7 +9,7 @@ import { finishPen, penBusy } from './stageTools'
 import { publish, testing } from './TestMovie'
 import { rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
 import { emptyDoc, getItems, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
-import { addLayer, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
+import { addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askDocument, askSymbol } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
@@ -230,10 +230,17 @@ const open = () => {
 }
 
 // Timeline commands act on the current layer at the frame under the playhead.
+/** Runs a frame edit on the current frame, or on every frame of the selected block (last first, so removals line up). */
 const onLayer = (fn: (l: Layer, frame: number) => Layer) => () => {
   stop()
-  const { layer, frame } = loc.value
-  commit(updateLayer(committed.value, loc.value, layer, (l) => fn(l, frame)))
+  const r = frameRange()
+  let d = committed.value
+  for (let layer = r.l0; layer <= r.l1; layer++)
+    d = updateLayer(d, loc.value, layer, (l) => {
+      for (let f = r.f1; f >= r.f0; f--) l = fn(l, f)
+      return l
+    })
+  commit(d)
   selection.value = new Set()
 }
 const frame = onLayer(insertFrame)
@@ -291,6 +298,9 @@ export const actions: Record<string, () => void> = {
   'Edit in Place': () => { const i = editable(); if (i) enterEdit(i) },
   'Edit All': () => exitEdit(parents.value.length),
   'Document...': askDocument,
+  Reverse: () => (stop(), commit(reverseFrames(committed.value, loc.value, frameRange()))),
+  'Convert to Keyframes': keyframe,
+  'Convert to Blank Keyframes': blankKeyframe,
   Close: newDoc,
   Revert: revert,
   'Export Image...': exportImage,
