@@ -1,10 +1,42 @@
 import { signal } from '@preact/signals'
-import { actions } from './commands'
+import { actions, checks } from './commands'
 import { menus } from './menus'
 
 const open = signal<number | null>(null)
-addEventListener('pointerdown', () => (open.value = null))
-addEventListener('keydown', (e) => e.key === 'Escape' && (open.value = null))
+const context = signal<{ x: number; y: number; items: string[] } | null>(null)
+const closeAll = () => ((open.value = null), (context.value = null))
+addEventListener('pointerdown', closeAll)
+addEventListener('keydown', (e) => e.key === 'Escape' && closeAll())
+
+/** Right-click (or long-press) menu built from the same commands as the menu bar. */
+export function showContext(e: MouseEvent, items: string[]) {
+  e.preventDefault()
+  context.value = { x: e.clientX, y: e.clientY, items }
+}
+
+function MenuItems({ items }: { items: readonly string[] }) {
+  return (
+    <>
+      {items.map((item) => {
+        if (item === '-') return <div class="menu-sep" />
+        const sub = item.endsWith('>')
+        const [label, key] = (sub ? item.slice(0, -1) : item).split('\t')
+        const run = !sub && actions[label]
+        return run ? (
+          <div class="menu-item" role="menuitem" onClick={() => (run(), closeAll())}>
+            <span>{checks[label]?.() && <b class="menu-check">✓</b>}{label}</span>
+            <span>{key}</span>
+          </div>
+        ) : (
+          <div class="menu-item disabled" role="menuitem" aria-disabled="true">
+            <span>{label}</span>
+            <span>{sub ? '▸' : key}</span>
+          </div>
+        )
+      })}
+    </>
+  )
+}
 
 export function MenuBar() {
   return (
@@ -12,33 +44,30 @@ export function MenuBar() {
       {menus.map(([title, items], i) => (
         <div
           class={'menu-title' + (open.value === i ? ' open' : '')}
-          onPointerDown={() => (open.value = open.value === i ? null : i)}
+          onPointerDown={() => ((context.value = null), (open.value = open.value === i ? null : i))}
           onPointerEnter={() => open.value !== null && (open.value = i)}
         >
           {title}
           {open.value === i && (
             <div class="menu" role="menu" onPointerDown={(e) => e.stopPropagation()}>
-              {items.map((item) => {
-                if (item === '-') return <div class="menu-sep" />
-                const sub = item.endsWith('>')
-                const [label, key] = (sub ? item.slice(0, -1) : item).split('\t')
-                const run = !sub && actions[label]
-                return run ? (
-                  <div class="menu-item" role="menuitem" onClick={() => (run(), (open.value = null))}>
-                    <span>{label}</span>
-                    <span>{key}</span>
-                  </div>
-                ) : (
-                  <div class="menu-item disabled" role="menuitem" aria-disabled="true">
-                    <span>{label}</span>
-                    <span>{sub ? '▸' : key}</span>
-                  </div>
-                )
-              })}
+              <MenuItems items={items} />
             </div>
           )}
         </div>
       ))}
     </nav>
+  )
+}
+
+/** Rendered once at the app root. */
+export function ContextMenu() {
+  const c = context.value
+  if (!c) return null
+  const left = Math.max(2, Math.min(c.x, innerWidth - 190))
+  const top = Math.max(2, Math.min(c.y, innerHeight - c.items.length * 24 - 10))
+  return (
+    <div class="menu context" role="menu" style={`left:${left}px;top:${top}px`} onPointerDown={(e) => e.stopPropagation()}>
+      <MenuItems items={c.items} />
+    </div>
   )
 }

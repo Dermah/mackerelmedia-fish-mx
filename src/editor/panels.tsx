@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { bounds, union } from '../core/geom'
 import { ColorButton, swatches } from './ColorButton'
 import { Icon } from './icons'
-import { activeColor, doc, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
+import { activeColor, commit, committed, doc, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
 
 // Static shells of the docked panels. Each becomes live in the milestone that needs it.
 
@@ -27,7 +27,22 @@ function Properties() {
           <label>Background:</label>
           <span class="swatch" style={`background-color:${d.background}`} />
           <label>Frame Rate:</label>
-          <span><input class="field" value={d.fps} size={3} readOnly /> fps</span>
+          <span>
+            <input
+              class="field"
+              type="number"
+              aria-label="Frame rate"
+              min="1"
+              max="120"
+              value={d.fps}
+              onChange={(e) => {
+                const fps = +e.currentTarget.value
+                if (fps >= 1 && fps <= 120) commit({ ...committed.value, fps })
+                else e.currentTarget.value = String(d.fps)
+              }}
+            />{' '}
+            fps
+          </span>
           <label>Publish:</label>
           <button class="btn">Fish Player 6</button>
         </div>

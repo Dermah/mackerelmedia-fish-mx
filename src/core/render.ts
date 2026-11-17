@@ -19,8 +19,15 @@ export function path2d(cmds: Cmd[]): Path2D {
   return p
 }
 
-export function drawPath(ctx: CanvasRenderingContext2D, path: Path) {
+/** Draws a path. With `outline`, draws only its edge as a hairline in that colour (layer outline mode). */
+export function drawPath(ctx: CanvasRenderingContext2D, path: Path, outline?: string) {
   const p = path2d(path.cmds)
+  if (outline) {
+    ctx.strokeStyle = outline
+    ctx.lineWidth = 1 / ctx.getTransform().a
+    ctx.stroke(p)
+    return
+  }
   if (path.fill) {
     ctx.fillStyle = path.fill
     ctx.fill(p, 'evenodd')
@@ -33,28 +40,27 @@ export function drawPath(ctx: CanvasRenderingContext2D, path: Path) {
   }
 }
 
-/**
- * Draws one frame of a scene in document coordinates; the caller sets the transform.
- * `moved` draws some paths offset without changing them, so a drag reuses the same
- * cached Path2D every frame instead of building new geometry per pointer move.
- */
-export function drawFrame(
-  ctx: CanvasRenderingContext2D,
-  doc: Doc,
-  scene: number,
-  frame: number,
-  moved?: { ids: Set<string>; x: number; y: number } | null,
-) {
+export type DrawOptions = {
+  /** Draw these paths offset without changing them, so a drag reuses the same cached Path2D every frame. */
+  moved?: { ids: Set<string>; x: number; y: number } | null
+  /** Draw every layer as outlines (onion skin outlines), not just layers in outline mode. */
+  outline?: boolean
+}
+
+/** Draws one frame of a scene in document coordinates; the caller sets the transform. */
+export function drawFrame(ctx: CanvasRenderingContext2D, doc: Doc, scene: number, frame: number, { moved, outline }: DrawOptions = {}) {
   const layers = doc.scenes[scene].timeline.layers
   for (let i = layers.length - 1; i >= 0; i--) {
-    if (!layers[i].visible) continue
-    for (const item of keyframeAt(layers[i], frame)?.items ?? [])
+    const layer = layers[i]
+    if (!layer.visible) continue
+    const color = outline || layer.outline ? (layer.color ?? '#4f80ff') : undefined
+    for (const item of keyframeAt(layer, frame)?.items ?? [])
       for (const p of item.paths) {
         if (moved?.ids.has(p.id)) {
           ctx.translate(moved.x, moved.y)
-          drawPath(ctx, p)
+          drawPath(ctx, p, color)
           ctx.translate(-moved.x, -moved.y)
-        } else drawPath(ctx, p)
+        } else drawPath(ctx, p, color)
       }
   }
 }

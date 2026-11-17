@@ -48,7 +48,7 @@ export function ColorPopup() {
   const left = Math.max(2, Math.min(p.x, innerWidth - 314))
   const top = p.y + 234 > innerHeight ? Math.max(2, p.y - 260) : p.y
   return (
-    <div class="color-popup" style={{ left, top }} onPointerDown={(e) => e.stopPropagation()}>
+    <div class="color-popup" style={`left:${left}px;top:${top}px`} onPointerDown={(e) => e.stopPropagation()}>
       <div class="color-popup-top">
         <Swatch color={current(p.which)} />
         <span class="field">{current(p.which)?.toUpperCase() ?? 'None'}</span>

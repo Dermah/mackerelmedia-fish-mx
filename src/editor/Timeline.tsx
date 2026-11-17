@@ -1,63 +1,178 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { Doc, Layer } from '../core/model'
+import { moveLayer, setLayers, updateLayer } from '../core/timeline'
 import { Icon, type IconName } from './icons'
+import { showContext } from './MenuBar'
 import { Panel } from './Panel'
+import { actions } from './commands'
+import { commit, committed, doc, layers, loc, onion, setLoc, stop, totalFrames } from './state'
 
-const Btn = ({ icon, label }: { icon: IconName; label: string }) => (
-  <button class="tl-btn" title={label} aria-label={label}>
+const cssPx = (el: Element, name: string) => parseFloat(getComputedStyle(el).getPropertyValue(name))
+const edit = (fn: (d: Doc) => Doc) => commit(fn(committed.value))
+const patchLayer = (i: number, patch: Partial<Layer>) => edit((d) => updateLayer(d, loc.value.scene, i, (l) => ({ ...l, ...patch })))
+type Flag = 'visible' | 'locked' | 'outline'
+// Header icons flip the whole column: on for every layer unless it already is.
+const toggleAll = (key: Flag) => {
+  const on = !layers.value.every((l) => l[key])
+  edit((d) => setLayers(d, loc.value.scene, layers.value.map((l) => ({ ...l, [key]: on }))))
+}
+
+const frameMenu = ['Insert Frame', 'Remove Frames', '-', 'Insert Keyframe', 'Insert Blank Keyframe', 'Clear Keyframe']
+const layerMenu = ['Insert Layer', 'Delete Layer']
+
+const Btn = ({ icon, label, run, active }: { icon: IconName; label: string; run?: () => void; active?: boolean }) => (
+  <button class={'tl-btn' + (active ? ' active' : '')} title={label} aria-label={label} aria-pressed={active} disabled={!run} onClick={run}>
     <Icon name={icon} />
   </button>
 )
 
-// Ruler labels: frame 1, then every fifth frame.
-const labels = [1, ...Array.from({ length: 120 }, (_, i) => (i + 1) * 5)]
-
-// Static shell: one layer with a blank keyframe on frame 1. Becomes live in M2.
 export function Timeline() {
+  const ls = layers.value
+  const { layer: cur, frame } = loc.value
+  const cells = Math.max(totalFrames.value + 60, 240)
+  const scroller = useRef<HTMLDivElement>(null)
+  const rows = useRef<HTMLDivElement>(null)
+  const [renaming, setRenaming] = useState<number | null>(null)
+  const [drop, setDrop] = useState<number | null>(null)
+
+  const frameAt = (e: MouseEvent) => {
+    const el = scroller.current!
+    return Math.max(0, Math.floor((e.clientX - el.getBoundingClientRect().left + el.scrollLeft) / cssPx(el, '--fw')))
+  }
+  const scrub = (e: PointerEvent) => (stop(), setLoc({ frame: frameAt(e) }))
+  const pick = (e: MouseEvent, layer: number) => (stop(), setLoc({ layer, frame: frameAt(e) }))
+  const center = () => {
+    const el = scroller.current!
+    el.scrollLeft = frame * cssPx(el, '--fw') - el.clientWidth / 2
+  }
+
+  // Keep the playhead in view while playing or stepping.
+  useEffect(() => {
+    const el = scroller.current!
+    const x = frame * cssPx(el, '--fw')
+    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - 20) center()
+  }, [frame])
+
+  // Drag a layer row up or down to reorder it.
+  const startDrag = (e: PointerEvent, from: number) => {
+    if ((e.target as Element).closest('button, input')) return
+    const y0 = e.clientY
+    const far = (ev: PointerEvent) => Math.abs(ev.clientY - y0) > 5
+    const target = (ev: PointerEvent) => {
+      const el = rows.current!
+      const i = Math.floor((ev.clientY - el.getBoundingClientRect().top + el.scrollTop) / cssPx(el, '--row'))
+      return Math.min(ls.length - 1, Math.max(0, i))
+    }
+    const move = (ev: PointerEvent) => far(ev) && setDrop(target(ev))
+    const end = (ev: PointerEvent) => {
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', end)
+      removeEventListener('pointercancel', end)
+      setDrop(null)
+      const to = target(ev)
+      if (ev.type === 'pointerup' && far(ev) && to !== from) {
+        edit((d) => moveLayer(d, loc.value.scene, from, to))
+        setLoc({ layer: to })
+      }
+    }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', end)
+    addEventListener('pointercancel', end)
+  }
+
+  const rename = (i: number, name: string) => {
+    setRenaming(null)
+    if (name.trim() && name !== ls[i].name) patchLayer(i, { name: name.trim() })
+  }
+
   return (
     <Panel title="Timeline" class="timeline">
       <div class="tl">
         <div class="tl-layers">
           <div class="tl-head">
-            <span class="tl-col"><Icon name="eye" /></span>
-            <span class="tl-col"><Icon name="lock" /></span>
-            <span class="tl-col"><Icon name="box" /></span>
+            <button class="tl-col" title="Show/Hide All Layers" aria-label="Show/Hide All Layers" onClick={() => toggleAll('visible')}><Icon name="eye" /></button>
+            <button class="tl-col" title="Lock/Unlock All Layers" aria-label="Lock/Unlock All Layers" onClick={() => toggleAll('locked')}><Icon name="lock" /></button>
+            <button class="tl-col" title="Show All Layers as Outlines" aria-label="Show All Layers as Outlines" onClick={() => toggleAll('outline')}><Icon name="box" /></button>
           </div>
-          <div class="tl-layer selected">
-            <Icon name="layer" />
-            <span class="tl-name">Layer 1</span>
-            <span class="tl-pencil"><Icon name="pencil" /></span>
-            <span class="tl-col"><i class="dot" /></span>
-            <span class="tl-col"><i class="dot" /></span>
-            <span class="tl-col"><i class="outline-box" /></span>
+          <div class="tl-rows" ref={rows}>
+            {ls.map((l, i) => (
+              <div
+                class={'tl-layer' + (i === cur ? ' selected' : '') + (i === drop ? ' drop' : '')}
+                onPointerDown={(e) => startDrag(e, i)}
+                onClick={() => setLoc({ layer: i })}
+                onDblClick={() => setRenaming(i)}
+                onContextMenu={(e) => (setLoc({ layer: i }), showContext(e, layerMenu))}
+              >
+                <Icon name="layer" />
+                {renaming === i ? (
+                  <input
+                    class="field tl-name"
+                    aria-label="Layer name"
+                    value={l.name}
+                    ref={(el) => el?.focus()}
+                    onBlur={(e) => rename(i, e.currentTarget.value)}
+                    onKeyDown={(e) => (e.key === 'Enter' ? e.currentTarget.blur() : e.key === 'Escape' && setRenaming(null))}
+                  />
+                ) : (
+                  <span class="tl-name">{l.name}</span>
+                )}
+                {i === cur && <span class="tl-pencil"><Icon name="pencil" /></span>}
+                <button class="tl-col" aria-label={`Show ${l.name}`} aria-pressed={l.visible} onClick={() => patchLayer(i, { visible: !l.visible })}>
+                  {l.visible ? <i class="dot" /> : <b class="tl-x">×</b>}
+                </button>
+                <button class="tl-col" aria-label={`Lock ${l.name}`} aria-pressed={l.locked} onClick={() => patchLayer(i, { locked: !l.locked })}>
+                  {l.locked ? <Icon name="lock" /> : <i class="dot" />}
+                </button>
+                <button class="tl-col" aria-label={`Outline ${l.name}`} aria-pressed={l.outline} onClick={() => patchLayer(i, { outline: !l.outline })}>
+                  <i class="outline-box" style={`border-color:${l.color ?? '#4f80ff'};background:${l.outline ? 'none' : (l.color ?? '#4f80ff')}`} />
+                </button>
+              </div>
+            ))}
           </div>
-          <div class="tl-fill" />
           <div class="tl-foot">
-            <Btn icon="newLayer" label="Insert Layer" />
+            <Btn icon="newLayer" label="Insert Layer" run={actions['Insert Layer']} />
             <Btn icon="guide" label="Add Motion Guide" />
             <Btn icon="folder" label="Insert Layer Folder" />
             <span class="spacer" />
-            <Btn icon="trash" label="Delete Layer" />
+            <Btn icon="trash" label="Delete Layer" run={ls.length > 1 ? actions['Delete Layer'] : undefined} />
           </div>
         </div>
         <div class="tl-frames">
-          <div class="tl-ruler">
-            {labels.map((n) => (
-              <span style={`left:calc(${n - 1} * var(--fw))`}>{n}</span>
-            ))}
-            <i class="playhead" />
+          <div class="tl-scroll" ref={scroller} onScroll={(e) => (rows.current!.scrollTop = e.currentTarget.scrollTop)}>
+            <div class="tl-content" style={`width:calc(${cells} * var(--fw))`}>
+              <div
+                class="tl-ruler"
+                onPointerDown={(e) => (e.currentTarget.setPointerCapture(e.pointerId), scrub(e))}
+                onPointerMove={(e) => e.buttons && scrub(e)}
+              >
+                {[1, ...Array.from({ length: Math.floor(cells / 5) }, (_, i) => (i + 1) * 5)].map((n) => (
+                  <span style={`left:calc(${n - 1} * var(--fw))`}>{n}</span>
+                ))}
+                <i class="playhead" style={`left:calc(${frame} * var(--fw))`} />
+              </div>
+              {ls.map((l, i) => (
+                <div class="tl-row" onClick={(e) => pick(e, i)} onContextMenu={(e) => (pick(e, i), showContext(e, frameMenu))}>
+                  {l.keyframes.map((k) => (
+                    <i
+                      class={'span' + (k.items.some((it) => it.paths.length) ? ' filled' : '') + (k.duration > 1 ? ' long' : '')}
+                      style={`left:calc(${k.index} * var(--fw));width:calc(${k.duration} * var(--fw))`}
+                    />
+                  ))}
+                  {i === cur && <i class="cell-sel" style={`left:calc(${frame} * var(--fw))`} />}
+                </div>
+              ))}
+              <i class="playhead-line" style={`left:calc(${frame} * var(--fw) + var(--fw) / 2 - 1px)`} />
+            </div>
           </div>
-          <div class="tl-row">
-            <i class="kf blank" />
-          </div>
-          <div class="tl-fill"><i class="playhead-line" /></div>
           <div class="tl-foot">
-            <Btn icon="center" label="Center Frame" />
-            <Btn icon="onion" label="Onion Skin" />
-            <Btn icon="onionOutline" label="Onion Skin Outlines" />
+            <Btn icon="center" label="Center Frame" run={center} />
+            <Btn icon="onion" label="Onion Skin" active={onion.value === 'skin'} run={() => (onion.value = onion.value === 'skin' ? 'off' : 'skin')} />
+            <Btn icon="onionOutline" label="Onion Skin Outlines" active={onion.value === 'outline'} run={() => (onion.value = onion.value === 'outline' ? 'off' : 'outline')} />
             <Btn icon="onionEdit" label="Edit Multiple Frames" />
             <Btn icon="onionMarkers" label="Modify Onion Markers" />
-            <span class="tl-stat" title="Current Frame">1</span>
-            <span class="tl-stat wide" title="Frame Rate">12.0 fps</span>
-            <span class="tl-stat" title="Elapsed Time">0.0s</span>
+            <span class="tl-stat" title="Current Frame">{frame + 1}</span>
+            <span class="tl-stat wide" title="Frame Rate">{doc.value.fps.toFixed(1)} fps</span>
+            <span class="tl-stat" title="Elapsed Time">{(frame / doc.value.fps).toFixed(1)}s</span>
           </div>
         </div>
       </div>

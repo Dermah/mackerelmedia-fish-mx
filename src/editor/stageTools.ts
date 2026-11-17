@@ -1,8 +1,8 @@
 import { bounds, contains, lineCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare, translate } from '../core/geom'
-import { newId, type Cmd, type Path, type Point } from '../core/model'
+import { getPaths, newId, type Cmd, type Path, type Point } from '../core/model'
 import { path2d } from '../core/render'
 import {
-  basePaths, coarse, commit, doc, dragOffset, editPaths, fillColor, marquee, paths, revert, selection, strokeColor, strokeWidth, view, zoomAt,
+  basePaths, coarse, commit, doc, dragOffset, editPaths, fillColor, layers, loc, marquee, paths, revert, selection, setLoc, strokeColor, strokeWidth, view, zoomAt,
 } from './state'
 
 export type ToolEvent = { pt: Point; screen: Point; shift: boolean; alt: boolean; ctrl: boolean }
@@ -63,9 +63,9 @@ const pencil: StageTool = {
 
 // Hit testing uses the canvas's own point-in-path on a scratch context, in document coordinates.
 const scratch = document.createElement('canvas').getContext('2d')!
-function hit(pt: Point): Path | undefined {
+function hit(pt: Point, among: Path[] = paths.value): Path | undefined {
   const reach = ((coarse ? 14 : 4) * 2) / view.value.zoom
-  for (const p of [...paths.value].reverse()) {
+  for (const p of [...among].reverse()) {
     const p2 = path2d(p.cmds)
     if (p.stroke) {
       scratch.lineWidth = Math.max(p.stroke.width, reach)
@@ -73,6 +73,12 @@ function hit(pt: Point): Path | undefined {
     }
     if (p.fill && scratch.isPointInPath(p2, pt.x, pt.y, 'evenodd')) return p
   }
+}
+
+/** Arrow tool: clicking artwork on another unlocked layer makes that layer current, as in Flash. */
+export function pickLayer(pt: Point) {
+  const at = layers.value.findIndex((l, i) => l.visible && !l.locked && hit(pt, getPaths(doc.value, { ...loc.value, layer: i })))
+  if (at >= 0) setLoc({ layer: at })
 }
 
 let mode: 'move' | 'marquee' | null = null

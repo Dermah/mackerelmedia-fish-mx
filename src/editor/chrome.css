@@ -170,6 +170,14 @@ select.field {
   background: var(--select);
   color: #fff;
 }
+.menu-check {
+  position: absolute;
+  margin-left: -13px;
+}
+.menu.context {
+  position: fixed;
+  z-index: 300;
+}
 .menu-sep {
   border-top: 1px solid var(--shadow);
   border-bottom: 1px solid var(--hi);
@@ -334,7 +342,7 @@ select.field {
 /* Timeline */
 .tl {
   display: flex;
-  height: calc(var(--row) * 4 + 40px);
+  height: calc(var(--row) * 4 + 54px);
 }
 .tl-layers {
   width: 190px;
@@ -348,7 +356,6 @@ select.field {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
 .tl-head,
 .tl-ruler {
@@ -365,52 +372,71 @@ select.field {
 }
 .tl-col {
   width: 18px;
+  height: 100%;
+  flex: none;
   display: grid;
   place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.tl-col .icon {
+  width: 14px;
+  height: 14px;
+}
+.tl-rows {
+  flex: 1;
+  overflow: hidden;
+  border-bottom: 1px solid var(--shadow);
 }
 .tl-layer {
   height: var(--row);
-  flex: none;
   padding-left: 3px;
   gap: 2px;
   background: #fff;
   border-bottom: 1px solid #c0c0c0;
   box-sizing: border-box;
+  touch-action: none;
 }
 .tl-layer.selected {
   background: #000;
   color: #fff;
 }
+.tl-layer.drop {
+  box-shadow: inset 0 2px #f00;
+}
 .tl-name {
   flex: 1;
+  min-width: 0;
   padding-left: 2px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.tl-layer.selected .tl-pencil {
+input.tl-name {
+  color: #000;
+  padding: 0 2px;
+}
+.tl-layer.selected .tl-pencil,
+.tl-layer.selected .tl-col .icon {
   filter: invert(1) hue-rotate(180deg);
 }
 .dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #000;
+  background: currentColor;
 }
-.selected .dot {
-  background: #fff;
+.tl-x {
+  color: #e00;
+  font: bold 13px/1 Tahoma, sans-serif;
 }
 .outline-box {
   width: 9px;
   height: 9px;
-  background: #4f80ff;
-  border: 1px solid #000;
+  border: 1px solid currentColor;
   box-sizing: border-box;
-}
-.selected .outline-box {
-  border-color: #fff;
-}
-.tl-fill {
-  flex: 1;
-  position: relative;
-  border-bottom: 1px solid var(--shadow);
 }
 .tl-foot {
   display: flex;
@@ -424,6 +450,14 @@ select.field {
   width: max(18px, var(--row));
   height: max(18px, var(--row));
 }
+.tl-btn.active {
+  box-shadow: var(--thin-sunken);
+  background: #fff;
+}
+.tl-btn:disabled {
+  opacity: 0.35;
+  box-shadow: none;
+}
 .tl-stat {
   min-width: 26px;
   margin-left: 3px;
@@ -434,9 +468,22 @@ select.field {
 .tl-stat.wide {
   min-width: 46px;
 }
-.tl-ruler {
+.tl-scroll {
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--shadow);
+}
+.tl-content {
   position: relative;
+  min-height: 100%;
+}
+.tl-ruler {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   font-size: 9px;
+  touch-action: none;
   background:
     linear-gradient(90deg, transparent calc(var(--fw) - 1px), var(--shadow) 0) 0 100% / var(--fw) 3px repeat-x,
     var(--face);
@@ -445,15 +492,14 @@ select.field {
   position: absolute;
   top: 2px;
   width: var(--fw);
-  text-align: center;
   white-space: nowrap;
   display: flex;
   justify-content: center;
+  pointer-events: none;
 }
 .tl-row {
   position: relative;
   height: var(--row);
-  flex: none;
   box-sizing: border-box;
   border-bottom: 1px solid #c0c0c0;
   /* cell dividers over every-fifth-frame shading */
@@ -462,43 +508,65 @@ select.field {
     linear-gradient(90deg, transparent calc(var(--fw) * 4), #e6e6e6 0) 0 0 / calc(var(--fw) * 5) 100%,
     #fff;
 }
-.kf {
+/* One keyframe span: dot on its first frame, hollow box on its last. Grey when it holds artwork. */
+.span {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--fw);
+  top: 0;
+  bottom: 0;
   box-sizing: border-box;
   background: #fff;
   border-right: 1px solid #000;
 }
-.kf::after {
+.span.filled {
+  background: #ccc;
+}
+.span::before,
+.span.long::after {
   content: '';
   position: absolute;
-  left: calc(50% - 3px);
   bottom: 3px;
+  box-sizing: border-box;
+  border: 1px solid #000;
+  background: #fff;
+}
+.span::before {
+  left: calc(var(--fw) / 2 - 3px);
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  border: 1px solid #000;
-  box-sizing: border-box;
+}
+.span.filled::before {
   background: #000;
 }
-.kf.blank::after {
-  background: #fff;
+.span.long::after {
+  right: calc(var(--fw) / 2 - 3px);
+  width: 4px;
+  height: 7px;
+}
+.cell-sel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--fw);
+  background: rgba(10, 36, 106, 0.55);
+  pointer-events: none;
 }
 .playhead {
   position: absolute;
-  inset: 0 auto 0 0;
+  top: 0;
+  bottom: 0;
   width: var(--fw);
   box-sizing: border-box;
   border: 1px solid #c00;
   background: rgba(255, 80, 80, 0.45);
+  pointer-events: none;
 }
 .playhead-line {
   position: absolute;
-  left: calc(var(--fw) / 2 - 1px);
-  top: calc(var(--row) * -1);
+  top: 20px;
   bottom: 0;
   border-left: 1px solid #f00;
+  pointer-events: none;
 }
 
 /* Stage */
@@ -709,13 +777,10 @@ select.field {
   padding: 0 8px;
 }
 .phone .tl {
-  height: calc(var(--row) * 2 + 40px + max(18px, var(--row)) - 18px);
+  height: calc(var(--row) * 3 + 26px + max(18px, var(--row)));
 }
 .phone .tl-layers {
-  width: 118px;
-}
-.phone .tl-layers .tl-col:nth-last-child(-n + 2) {
-  display: none;
+  width: 150px;
 }
 .dock {
   flex: none;

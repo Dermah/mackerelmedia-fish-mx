@@ -1,5 +1,6 @@
-import { computed, effect, signal } from '@preact/signals'
-import { emptyDoc, getPaths, parseDoc, setPaths, type Doc, type Loc, type Path, type Point, type Rect } from '../core/model'
+import { batch, computed, effect, signal } from '@preact/signals'
+import { emptyDoc, getPaths, keyframeAt, parseDoc, setPaths, type Doc, type Loc, type Path, type Point, type Rect } from '../core/model'
+import { sceneLength } from '../core/timeline'
 
 export const tool = signal('arrow')
 // On-screen modifier keys for touch devices; tools read these alongside real key state.
@@ -44,25 +45,73 @@ effect(() => {
 })
 /** Replace the whole document (New, Open). Clears undo history. */
 export function loadDoc(d: Doc) {
-  history.value = [d]
-  at.value = 0
-  doc.value = d
-  selection.value = new Set()
+  stop()
+  batch(() => {
+    history.value = [d]
+    at.value = 0
+    doc.value = d
+    loc.value = { scene: 0, layer: 0, frame: 0 }
+    selection.value = new Set()
+  })
   showFrame()
 }
 export const revert = () => (doc.value = committed.value)
 function step(d: number) {
   const i = at.value + d
   if (i < 0 || i >= history.value.length) return
-  at.value = i
-  doc.value = history.value[i]
-  selection.value = new Set()
+  stop()
+  batch(() => {
+    at.value = i
+    doc.value = history.value[i]
+    selection.value = new Set()
+    setLoc({}) // the layer under the playhead may no longer exist
+  })
 }
 export const undo = () => step(-1)
 export const redo = () => step(1)
 
-// Where edits land. Fixed until the timeline goes live in M2.
+// Where edits land: the current layer and the frame under the playhead.
 export const loc = signal<Loc>({ scene: 0, layer: 0, frame: 0 })
+export const layers = computed(() => doc.value.scenes[loc.value.scene].timeline.layers)
+export const totalFrames = computed(() => sceneLength(doc.value, loc.value.scene))
+/** Move the playhead or change layer. Drops the selection, which belongs to one keyframe. */
+export function setLoc(patch: Partial<Loc>) {
+  const next = { ...loc.value, ...patch }
+  next.layer = Math.min(Math.max(0, next.layer), doc.value.scenes[next.scene].timeline.layers.length - 1)
+  next.frame = Math.max(0, next.frame)
+  if (next.layer === loc.value.layer && next.frame === loc.value.frame) return
+  batch(() => {
+    selection.value = new Set()
+    loc.value = next
+  })
+}
+/** Whether the current layer can be drawn on at the current frame. */
+export const canEdit = computed(() => {
+  const l = layers.value[loc.value.layer]
+  return l.visible && !l.locked && !!keyframeAt(l, loc.value.frame)
+})
+
+// Playback in the editor (Control > Play). Stops at the last frame unless Loop Playback is on.
+export const playing = signal(false)
+export const loopPlayback = signal(false)
+export const onion = signal<'off' | 'skin' | 'outline'>('off')
+let timer = 0
+export function stop() {
+  clearInterval(timer)
+  playing.value = false
+}
+export function play() {
+  if (playing.value || totalFrames.value < 2) return
+  if (loc.value.frame >= totalFrames.value - 1) setLoc({ frame: 0 })
+  playing.value = true
+  timer = setInterval(() => {
+    const next = loc.value.frame + 1
+    if (next < totalFrames.value) setLoc({ frame: next })
+    else if (loopPlayback.value) setLoc({ frame: 0 })
+    else stop()
+  }, 1000 / doc.value.fps)
+}
+
 export const paths = computed(() => getPaths(doc.value, loc.value))
 /** Paths as last committed: the base that drag previews are rebuilt from. */
 export const basePaths = computed(() => getPaths(committed.value, loc.value))

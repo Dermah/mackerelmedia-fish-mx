@@ -2,8 +2,8 @@ import { effect } from '@preact/signals'
 import { useEffect, useRef } from 'preact/hooks'
 import type { Point } from '../core/model'
 import { drawFrame } from '../core/render'
-import { doc, dragOffset, loc, marquee, mods, revert, selection, refit, stageSize as size, tool, view, zoomAt } from './state'
-import { drawOverlay, tools, type ToolEvent } from './stageTools'
+import { canEdit, doc, dragOffset, loc, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { drawOverlay, pickLayer, tools, type ToolEvent } from './stageTools'
 
 // Diagnostic readout for problems that only show on a real device: open the app with ?debug.
 const hud = location.search.includes('debug')
@@ -38,8 +38,18 @@ export function Stage() {
       ctx.scale(v.zoom, v.zoom)
       ctx.fillStyle = d.background
       ctx.fillRect(0, 0, d.width, d.height)
+      const { scene, frame } = loc.value
+      if (onion.value !== 'off' && !playing.value) {
+        // Onion skin: two frames either side of the playhead, fainter with distance.
+        for (const d2 of [-2, 2, -1, 1]) {
+          if (frame + d2 < 0 || frame + d2 >= totalFrames.value) continue
+          ctx.globalAlpha = Math.abs(d2) === 1 ? 0.35 : 0.18
+          drawFrame(ctx, d, scene, frame + d2, { outline: onion.value === 'outline' })
+        }
+        ctx.globalAlpha = 1
+      }
       const off = dragOffset.value
-      drawFrame(ctx, d, loc.value.scene, loc.value.frame, off && { ids: selection.value, ...off })
+      drawFrame(ctx, d, scene, frame, { moved: off && { ids: selection.value, ...off } })
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.strokeStyle = '#000'
       ctx.lineWidth = 1
@@ -71,7 +81,7 @@ export function Stage() {
     // faster than a phone could flush it, which exhausted memory during drags.
     let queued = 0
     const stop = effect(() => {
-      void [view.value, doc.value, loc.value, selection.value, marquee.value, dragOffset.value]
+      void [view.value, doc.value, loc.value, selection.value, marquee.value, dragOffset.value, onion.value, playing.value]
       queued ||= requestAnimationFrame(() => ((queued = 0), draw()))
     })
     return () => (resize.disconnect(), stop(), cancelAnimationFrame(queued))
@@ -106,7 +116,12 @@ export function Stage() {
       revert()
       pinch = pinchState()
     } else if (pointers.size === 1) {
-      active = tools[e.button === 1 || spaceDown ? 'hand' : tool.value] ?? null
+      const name = e.button === 1 || spaceDown ? 'hand' : tool.value
+      const viewOnly = name === 'hand' || name === 'zoom'
+      if (!viewOnly) stop()
+      if (name === 'arrow') pickLayer(ev.pt)
+      // Drawing needs an unlocked, visible layer with a frame under the playhead.
+      active = viewOnly || canEdit.value ? (tools[name] ?? null) : null
       active?.down?.(ev)
     }
   }
