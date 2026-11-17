@@ -1,8 +1,14 @@
 import type { ComponentChildren } from 'preact'
-import { bounds, union } from '../core/geom'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { itemBounds, selectionBounds, symbolUses, wouldNest } from '../core/items'
+import { identity, translation } from '../core/matrix'
+import { newId } from '../core/model'
+import { drawTimeline } from '../core/render'
+import { actions } from './commands'
+import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
 import { Icon } from './icons'
-import { activeColor, commit, committed, doc, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
+import { activeColor, baseItems, canEdit, commit, committed, doc, editItems, editSymbol, items, loc, parents, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
 
 // Static shells of the docked panels. Each becomes live in the milestone that needs it.
 
@@ -11,10 +17,11 @@ const n = (v: number) => String(Math.round(v * 10) / 10)
 
 // Context-sensitive, like the original: document, drawing tool, or selected shape.
 function Properties() {
+  const d = doc.value
   const sel = paths.value.filter((p) => selection.value.has(p.id))
+  const picked = items.value.filter((i) => i.type !== 'shape' && selection.value.has(i.id))
   const toolName = drawingTools[tool.value]
-  if (!sel.length && !toolName) {
-    const d = doc.value
+  if (!sel.length && !picked.length && !toolName) {
     return (
       <div class="props">
         <div class="props-item">
@@ -49,32 +56,117 @@ function Properties() {
       </div>
     )
   }
-  const box = sel.length ? sel.map((p) => bounds(p.cmds)).reduce(union) : null
-  const showFill = sel.length ? sel.some((p) => p.fill) : tool.value === 'oval' || tool.value === 'rect'
+  const only = sel.length ? null : picked.length === 1 ? picked[0] : null
+  const sym = only?.type === 'instance' ? d.library[only.symbolId] : null
+  const title = sym ? kindNames[sym.kind] : only ? 'Group' : sel.length || picked.length ? (picked.length ? 'Mixed' : 'Shape') : toolName
+  const box = selectionBounds(d, items.value, selection.value)
+  const showStroke = sel.length > 0 || (!picked.length && !!toolName)
+  const showFill = sel.length ? sel.some((p) => p.fill) : !picked.length && (tool.value === 'oval' || tool.value === 'rect')
   return (
     <div class="props">
       <div class="props-item">
-        <Icon name={sel.length ? 'symbol' : 'pencil'} />
-        <div><b>{sel.length ? 'Shape' : toolName}</b><br />{sel.length ? '' : 'Tool'}</div>
+        <Icon name={box ? 'symbol' : 'pencil'} />
+        <div><b>{title}</b><br />{sym ? `Instance of: ${sym.name}` : box ? '' : 'Tool'}</div>
       </div>
       <div class="props-fields shape">
-        <ColorButton which="stroke" icon="pencil" />
-        <input
-          class="field"
-          type="number"
-          aria-label="Stroke height"
-          title="Stroke height"
-          min="0.25"
-          max="10"
-          step="0.25"
-          value={strokeWidth.value}
-          onChange={(e) => setStrokeWidth(+e.currentTarget.value)}
-        />
-        {showFill ? <ColorButton which="fill" icon="paintBucket" /> : <span />}
-        <span />
+        {showStroke && <ColorButton which="stroke" icon="pencil" />}
+        {showStroke && (
+          <input
+            class="field"
+            type="number"
+            aria-label="Stroke height"
+            title="Stroke height"
+            min="0.25"
+            max="10"
+            step="0.25"
+            value={strokeWidth.value}
+            onChange={(e) => setStrokeWidth(+e.currentTarget.value)}
+          />
+        )}
+        {showFill ? <ColorButton which="fill" icon="paintBucket" /> : showStroke && <span />}
+        {showStroke && <span />}
         {box && ['W', 'H', 'X', 'Y'].map((k, i) => (
           <label>{k}: <input class="field" value={n([box.w, box.h, box.x, box.y][i])} size={6} readOnly /></label>
         ))}
+      </div>
+    </div>
+  )
+}
+
+const kindNames = { movieclip: 'Movie Clip', graphic: 'Graphic', button: 'Button' }
+
+// Library: every symbol in the document. Drag one onto the stage to place an instance;
+// double-click to edit it on its own.
+function Library() {
+  const d = doc.value
+  const syms = Object.values(d.library)
+  const [pickedId, setPicked] = useState<string | null>(null)
+  const picked = (pickedId && d.library[pickedId]) || null
+  const preview = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = preview.current!
+    const ctx = canvas.getContext('2d')!
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    const box = picked && itemBounds(d, { type: 'instance', id: '', symbolId: picked.id, matrix: identity })
+    if (!picked || !box) return
+    const k = Math.min(1, (canvas.width - 8) / (box.w || 1), (canvas.height - 8) / (box.h || 1))
+    ctx.translate(canvas.width / 2 - (box.x + box.w / 2) * k, canvas.height / 2 - (box.y + box.h / 2) * k)
+    ctx.scale(k, k)
+    drawTimeline(ctx, d, picked.timeline, 0)
+  }, [picked, d])
+
+  const place = (id: string, at: { x: number; y: number }) => {
+    if (wouldNest(d, id, loc.value.symbol)) return alert('A symbol cannot be placed inside itself.')
+    if (!canEdit.value) return
+    const instance = { type: 'instance' as const, id: newId(), symbolId: id, matrix: translation(at.x, at.y) }
+    editItems([...baseItems.value, instance], true)
+    selection.value = new Set([instance.id])
+    tool.value = 'arrow'
+  }
+  // Pointer drag rather than HTML drag-and-drop, so it works with touch.
+  const startDrag = (id: string) => {
+    setPicked(id)
+    const done = new AbortController()
+    addEventListener('pointerup', (e) => {
+      done.abort()
+      const at = clientToLocal(e.clientX, e.clientY)
+      if (at) place(id, at)
+    }, { signal: done.signal })
+    addEventListener('pointercancel', () => done.abort(), { signal: done.signal })
+  }
+  const remove = () => {
+    if (!picked) return
+    if (symbolUses(d, picked.id) || loc.value.symbol === picked.id || parents.value.some((p) => p.symbol === picked.id))
+      return alert(`"${picked.name}" is in use. Delete its instances first.`)
+    const { [picked.id]: _, ...library } = committed.value.library
+    commit({ ...committed.value, library })
+  }
+
+  return (
+    <div class="library">
+      <div class="library-count">{syms.length} item{syms.length === 1 ? '' : 's'}</div>
+      <canvas class="library-preview" ref={preview} width={200} height={90} />
+      <div class="library-head"><span>Name</span><span>Kind</span></div>
+      <ul class="list library-list">
+        {syms.map((s) => (
+          <li
+            class={s.id === pickedId ? 'selected' : ''}
+            onPointerDown={() => startDrag(s.id)}
+            onDblClick={() => editSymbol(s.id)}
+          >
+            <Icon name="symbol" />
+            <span class="tl-name">{s.name}</span>
+            <span>{kindNames[s.kind]}</span>
+          </li>
+        ))}
+      </ul>
+      <div class="tl-foot">
+        <button class="tl-btn" title="New Symbol" aria-label="New Symbol" onClick={actions['New Symbol...']}><Icon name="newLayer" /></button>
+        <span class="spacer" />
+        <button class="tl-btn" title="Delete" aria-label="Delete Symbol" disabled={!picked} onClick={remove}><Icon name="trash" /></button>
       </div>
     </div>
   )
@@ -150,6 +242,7 @@ export const bottomPanels: PanelDef[] = [
 export const sidePanels: PanelDef[] = [
   { id: 'mixer', title: 'Color Mixer', tab: 'Mixer', open: true, body: ColorMixer },
   { id: 'swatches', title: 'Color Swatches', tab: 'Swatches', open: true, body: Swatches },
+  { id: 'library', title: 'Library - Untitled-1', tab: 'Library', open: true, body: Library },
   { id: 'components', title: 'Components', tab: 'Components', open: false, body: Components },
   { id: 'answers', title: 'Answers', tab: 'Answers', open: false, body: Answers },
 ]

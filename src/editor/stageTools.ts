@@ -1,10 +1,14 @@
-import { bounds, contains, lineCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare, translate } from '../core/geom'
-import { getPaths, newId, type Cmd, type Path, type Point } from '../core/model'
+import { bounds, contains, lineCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
+import { itemBounds, selectionBounds, transformSelection } from '../core/items'
+import { apply, invert, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
+import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect } from '../core/model'
 import { path2d } from '../core/render'
 import {
-  basePaths, coarse, commit, doc, dragOffset, editPaths, fillColor, layers, loc, marquee, paths, revert, selection, setLoc, strokeColor, strokeWidth, view, zoomAt,
+  baseItems, basePaths, coarse, commit, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
+  marquee, parents, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
 } from './state'
 
+/** Pointer position in the coordinates of the container being edited (`pt`) and in screen pixels. */
 export type ToolEvent = { pt: Point; screen: Point; shift: boolean; alt: boolean; ctrl: boolean }
 export type StageTool = {
   down?(e: ToolEvent): void
@@ -57,54 +61,73 @@ const pencil: StageTool = {
   },
   up() {
     if (!stroke()) return
-    editPaths([...basePaths.value, { id: newId(), cmds: pencilCmds(pts, 1.5 / view.value.zoom), stroke: stroke() }], true)
+    editPaths([...basePaths.value, { id: newId(), cmds: pencilCmds(pts, 1.5 / pxScale()), stroke: stroke() }], true)
   },
 }
 
-// Hit testing uses the canvas's own point-in-path on a scratch context, in document coordinates.
+// Hit testing uses the canvas's own point-in-path on a scratch context, in container coordinates.
 const scratch = document.createElement('canvas').getContext('2d')!
-function hit(pt: Point, among: Path[] = paths.value): Path | undefined {
-  const reach = ((coarse ? 14 : 4) * 2) / view.value.zoom
-  for (const p of [...among].reverse()) {
-    const p2 = path2d(p.cmds)
-    if (p.stroke) {
-      scratch.lineWidth = Math.max(p.stroke.width, reach)
-      if (scratch.isPointInStroke(p2, pt.x, pt.y)) return p
-    }
-    if (p.fill && scratch.isPointInPath(p2, pt.x, pt.y, 'evenodd')) return p
+const touchReach = () => ((coarse ? 14 : 4) * 2) / pxScale()
+
+function hitPath(p: Path, pt: Point, reach: number) {
+  const p2 = path2d(p.cmds)
+  if (p.stroke) {
+    scratch.lineWidth = Math.max(p.stroke.width, reach)
+    if (scratch.isPointInStroke(p2, pt.x, pt.y)) return true
   }
+  return !!p.fill && scratch.isPointInPath(p2, pt.x, pt.y, 'evenodd')
+}
+/** Whether `pt` lands on any artwork in `list`, looking inside groups and symbols. */
+function hitAny(list: Item[], pt: Point, reach: number, depth = 0): boolean {
+  return list.some((item) => {
+    if (item.type === 'shape') return item.paths.some((p) => hitPath(p, pt, reach))
+    const sym = item.type === 'instance' ? doc.value.library[item.symbolId] : null
+    const inner = item.type === 'group' ? item.items : sym && depth < 12 ? sym.timeline.layers.flatMap((l) => (l.visible ? (keyframeAt(l, 0)?.items ?? []) : [])) : []
+    return hitAny(inner, apply(invert(item.matrix), pt), reach / (scaleOf(item.matrix) || 1), depth + 1)
+  })
+}
+/** The topmost selectable thing under `pt`: a group or instance, else a raw path. */
+function hit(pt: Point): Path | Group | Instance | undefined {
+  const reach = touchReach()
+  for (const item of [...items.value].reverse()) if (item.type !== 'shape' && hitAny([item], pt, reach)) return item
+  return [...paths.value].reverse().find((p) => hitPath(p, pt, reach))
 }
 
 /** Arrow tool: clicking artwork on another unlocked layer makes that layer current, as in Flash. */
 export function pickLayer(pt: Point) {
-  const at = layers.value.findIndex((l, i) => l.visible && !l.locked && hit(pt, getPaths(doc.value, { ...loc.value, layer: i })))
+  if (loc.value.groups?.length) return
+  const reach = touchReach()
+  const at = layers.value.findIndex((l, i) => l.visible && !l.locked && hitAny(getItems(doc.value, { ...loc.value, layer: i }) ?? [], pt, reach))
   if (at >= 0) setLoc({ layer: at })
 }
 
 let mode: 'move' | 'marquee' | null = null
 let lastClick = { id: '', t: 0 }
+
 const arrow: StageTool = {
   down(e) {
     start = e
-    const p = hit(e.pt)
-    if (!p) {
+    const h = hit(e.pt)
+    const now = performance.now()
+    const double = lastClick.id === (h?.id ?? 'none') && now - lastClick.t < 400
+    lastClick = { id: h?.id ?? 'none', t: double ? 0 : now }
+    if (!h) {
+      if (double && parents.value.length) return exitEdit() // double-click empty space: step back out
       if (!e.shift) selection.value = new Set()
       mode = 'marquee'
       return
     }
-    const now = performance.now()
-    const double = lastClick.id === p.id && now - lastClick.t < 400
-    lastClick = { id: p.id, t: now }
+    if (double && 'type' in h) return enterEdit(h) // double-click a group or symbol: edit it in place
     let sel = new Set(selection.value)
-    if (e.shift) sel.has(p.id) ? sel.delete(p.id) : sel.add(p.id)
-    else if (!sel.has(p.id)) sel = new Set([p.id])
-    if (double) {
+    if (e.shift) sel.has(h.id) ? sel.delete(h.id) : sel.add(h.id)
+    else if (!sel.has(h.id)) sel = new Set([h.id])
+    if (double && 'cmds' in h) {
       // shortcut: "connected" means the outline/fill drawn with identical geometry; real connectivity arrives with merge drawing (v0.6).
-      const same = JSON.stringify(p.cmds)
+      const same = JSON.stringify(h.cmds)
       for (const q of paths.value) if (JSON.stringify(q.cmds) === same) sel.add(q.id)
     }
     selection.value = sel
-    mode = sel.has(p.id) ? 'move' : null
+    mode = sel.has(h.id) ? 'move' : null
   },
   move(e) {
     if (mode === 'marquee') marquee.value = rectFrom(start.pt, e.pt)
@@ -112,13 +135,17 @@ const arrow: StageTool = {
   },
   up() {
     const off = dragOffset.value
-    if (off) {
-      const sel = selection.value
-      editPaths(basePaths.value.map((p) => (sel.has(p.id) ? { ...p, cmds: translate(p.cmds, off.x, off.y) } : p)), true)
-    } else if (mode === 'marquee' && marquee.value) {
+    if (off) editItems(transformSelection(baseItems.value, selection.value, translation(off.x, off.y)), true)
+    else if (mode === 'marquee' && marquee.value) {
       const box = marquee.value
       const sel = new Set(start.shift ? selection.value : [])
-      for (const p of paths.value) if (contains(box, bounds(p.cmds))) sel.add(p.id)
+      for (const item of items.value) {
+        if (item.type === 'shape') item.paths.forEach((p) => contains(box, bounds(p.cmds)) && sel.add(p.id))
+        else {
+          const b = itemBounds(doc.value, item)
+          if (b && contains(box, b)) sel.add(item.id)
+        }
+      }
       selection.value = sel
     }
     arrow.cancel!()
@@ -130,8 +157,77 @@ const arrow: StageTool = {
   },
 }
 
+// Free Transform. The box is the selection's bounding box; where the drag starts decides what it does:
+// a handle scales, the box edge skews, inside moves, just outside a corner rotates.
+const handleSize = () => (coarse ? 22 : 8) / pxScale()
+const handles = [0, 0.5, 1].flatMap((hy) => [0, 0.5, 1].filter((hx) => hx !== 0.5 || hy !== 0.5).map((hx) => ({ hx, hy })))
+const selBox = () => selectionBounds(doc.value, baseItems.value, selection.value)
+let transform: ((e: ToolEvent) => Matrix) | null = null
+
+function transformFor(box: Rect, pt: Point): ((e: ToolEvent) => Matrix) | null {
+  const hs = handleSize()
+  const s = start.pt
+  const ratio = (now: number, from: number, anchor: number) => (Math.abs(from - anchor) < 1e-6 ? 1 : (now - anchor) / (from - anchor))
+  for (const { hx, hy } of handles) {
+    if (Math.abs(pt.x - (box.x + hx * box.w)) > hs || Math.abs(pt.y - (box.y + hy * box.h)) > hs) continue
+    const anchor = { x: box.x + (1 - hx) * box.w, y: box.y + (1 - hy) * box.h }
+    return (e) => {
+      let sx = hx === 0.5 ? 1 : ratio(e.pt.x, s.x, anchor.x)
+      let sy = hy === 0.5 ? 1 : ratio(e.pt.y, s.y, anchor.y)
+      if (e.shift && hx !== 0.5 && hy !== 0.5) {
+        const k = Math.max(Math.abs(sx), Math.abs(sy)) // shift on a corner keeps proportions
+        sx = k * Math.sign(sx || 1)
+        sy = k * Math.sign(sy || 1)
+      }
+      return scaleAbout(sx, sy, anchor)
+    }
+  }
+  const inside = pt.x >= box.x - hs && pt.x <= box.x + box.w + hs && pt.y >= box.y - hs && pt.y <= box.y + box.h + hs
+  if (inside) {
+    const edges = [
+      { d: Math.abs(pt.y - box.y), make: (e: ToolEvent) => skewAbout((e.pt.x - s.x) / (s.y - (box.y + box.h) || 1), 0, { x: 0, y: box.y + box.h }) },
+      { d: Math.abs(pt.y - box.y - box.h), make: (e: ToolEvent) => skewAbout((e.pt.x - s.x) / (s.y - box.y || 1), 0, { x: 0, y: box.y }) },
+      { d: Math.abs(pt.x - box.x), make: (e: ToolEvent) => skewAbout(0, (e.pt.y - s.y) / (s.x - (box.x + box.w) || 1), { x: box.x + box.w, y: 0 }) },
+      { d: Math.abs(pt.x - box.x - box.w), make: (e: ToolEvent) => skewAbout(0, (e.pt.y - s.y) / (s.x - box.x || 1), { x: box.x, y: 0 }) },
+    ].sort((a, b) => a.d - b.d)
+    if (edges[0].d <= hs / 2) return edges[0].make
+    return (e) => translation(e.pt.x - s.x, e.pt.y - s.y)
+  }
+  const c = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
+  const nearCorner = [0, 1].some((hx) => [0, 1].some((hy) => Math.hypot(pt.x - box.x - hx * box.w, pt.y - box.y - hy * box.h) < hs * 3.5))
+  if (!nearCorner) return null
+  const from = Math.atan2(s.y - c.y, s.x - c.x)
+  return (e) => {
+    const turn = Math.atan2(e.pt.y - c.y, e.pt.x - c.x) - from
+    return rotateAbout(e.shift ? Math.round(turn / (Math.PI / 4)) * (Math.PI / 4) : turn, c) // shift: 45 degree steps
+  }
+}
+
+const freeTransform: StageTool = {
+  down(e) {
+    start = e
+    const box = selBox()
+    transform = box && transformFor(box, e.pt)
+    if (!transform) arrow.down!(e) // nothing grabbed: behave as the Arrow tool, to pick what to transform
+  },
+  move(e) {
+    if (!transform) return arrow.move!(e)
+    if (dragged(e)) editItems(transformSelection(baseItems.value, selection.value, transform(e)))
+  },
+  up(e) {
+    if (!transform) return arrow.up!(e)
+    dragged(e) ? commit(doc.value) : revert()
+    transform = null
+  },
+  cancel() {
+    transform = null
+    arrow.cancel!()
+  },
+}
+
 export const tools: Record<string, StageTool> = {
   arrow,
+  freeTransform,
   hand,
   zoom,
   pencil,
@@ -167,29 +263,48 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
   const v = view.value
   const sel = selection.value
   const off = dragOffset.value
+  const px = 1 / pxScale() // one screen pixel, in container units
+  ctx.save()
+  ctx.translate(v.x, v.y)
+  ctx.scale(v.zoom, v.zoom)
+  ctx.transform(...ctxMatrix.value)
   if (sel.size) {
-    // Drawn in document space with the cached Path2D objects; the pattern is mapped back to device pixels.
-    const pattern = hatchPattern(ctx)
     ctx.save()
-    ctx.translate(v.x, v.y)
-    ctx.scale(v.zoom, v.zoom)
     if (off) ctx.translate(off.x, off.y)
-    pattern.setTransform(ctx.getTransform().inverse()) // pin the dots to whole device pixels
+    // Selected raw paths: dot texture, drawn with the cached Path2D objects and pinned to device pixels.
+    const pattern = hatchPattern(ctx)
+    pattern.setTransform(ctx.getTransform().inverse())
     ctx.fillStyle = ctx.strokeStyle = pattern
     for (const p of paths.value) {
       if (!sel.has(p.id)) continue
       if (p.fill) ctx.fill(path2d(p.cmds), 'evenodd')
       if (p.stroke) {
-        ctx.lineWidth = p.stroke.width + 2 / v.zoom
+        ctx.lineWidth = p.stroke.width + 2 * px
         ctx.stroke(path2d(p.cmds))
       }
     }
+    // Selected groups and instances: a thin box in the layer's colour.
+    ctx.strokeStyle = layers.value[loc.value.layer]?.color ?? '#4f80ff'
+    ctx.lineWidth = px
+    for (const item of items.value) {
+      const b = item.type !== 'shape' && sel.has(item.id) && itemBounds(doc.value, item)
+      if (b) ctx.strokeRect(b.x, b.y, b.w, b.h)
+    }
     ctx.restore()
+    const box = tool.value === 'freeTransform' && !off && selectionBounds(doc.value, items.value, sel)
+    if (box) {
+      const hs = (coarse ? 10 : 6) * px
+      ctx.strokeStyle = ctx.fillStyle = '#000'
+      ctx.lineWidth = px
+      ctx.strokeRect(box.x, box.y, box.w, box.h)
+      for (const { hx, hy } of handles) ctx.fillRect(box.x + hx * box.w - hs / 2, box.y + hy * box.h - hs / 2, hs, hs)
+    }
   }
   const m = marquee.value
   if (m) {
     ctx.strokeStyle = '#000'
-    ctx.lineWidth = 1
-    ctx.strokeRect(Math.round(m.x * v.zoom + v.x) + 0.5, Math.round(m.y * v.zoom + v.y) + 0.5, Math.round(m.w * v.zoom), Math.round(m.h * v.zoom))
+    ctx.lineWidth = px
+    ctx.strokeRect(m.x, m.y, m.w, m.h)
   }
+  ctx.restore()
 }

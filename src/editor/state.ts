@@ -1,6 +1,10 @@
 import { batch, computed, effect, signal } from '@preact/signals'
-import { emptyDoc, getPaths, keyframeAt, parseDoc, setPaths, type Doc, type Loc, type Path, type Point, type Rect } from '../core/model'
-import { sceneLength } from '../core/timeline'
+import { identity, multiply, scaleOf, translation } from '../core/matrix'
+import {
+  emptyDoc, getItems, getPaths, parseDoc, setItems, setPaths, timelineOf,
+  type Doc, type Group, type Instance, type Item, type Loc, type Path, type Point, type Rect,
+} from '../core/model'
+import { timelineLength } from '../core/timeline'
 
 export const tool = signal('arrow')
 // On-screen modifier keys for touch devices; tools read these alongside real key state.
@@ -50,6 +54,7 @@ export function loadDoc(d: Doc) {
     history.value = [d]
     at.value = 0
     doc.value = d
+    parents.value = []
     loc.value = { scene: 0, layer: 0, frame: 0 }
     selection.value = new Set()
   })
@@ -64,31 +69,81 @@ function step(d: number) {
     at.value = i
     doc.value = history.value[i]
     selection.value = new Set()
-    setLoc({}) // the layer under the playhead may no longer exist
+    // The symbol or group being edited, or the layer under the playhead, may no longer exist.
+    // shortcut: a stale in-place matrix is kept if the instance was only moved; re-enter to refresh it.
+    while (parents.value.length && !getItems(doc.value, loc.value) && !(timelineOf(doc.value, loc.value) && !loc.value.groups?.length)) exitEdit()
+    setLoc({})
   })
 }
 export const undo = () => step(-1)
 export const redo = () => step(1)
 
-// Where edits land: the current layer and the frame under the playhead.
+// Where edits land: the current layer and the frame under the playhead, in the scene's
+// timeline or, while editing in place, a symbol's timeline or a group. `parents` is the trail
+// back out to the scene.
 export const loc = signal<Loc>({ scene: 0, layer: 0, frame: 0 })
-export const layers = computed(() => doc.value.scenes[loc.value.scene].timeline.layers)
-export const totalFrames = computed(() => sceneLength(doc.value, loc.value.scene))
+export const parents = signal<Loc[]>([])
+export const layers = computed(() => timelineOf(doc.value, loc.value)?.layers ?? [])
+export const totalFrames = computed(() => timelineLength(timelineOf(doc.value, loc.value)))
+/** Maps the container being edited onto the stage. */
+export const ctxMatrix = computed(() => loc.value.matrix ?? identity)
+/** Screen pixels per unit of the container being edited. */
+export const pxScale = () => view.value.zoom * scaleOf(ctxMatrix.value)
+
 /** Move the playhead or change layer. Drops the selection, which belongs to one keyframe. */
-export function setLoc(patch: Partial<Loc>) {
-  const next = { ...loc.value, ...patch }
-  next.layer = Math.min(Math.max(0, next.layer), doc.value.scenes[next.scene].timeline.layers.length - 1)
-  next.frame = Math.max(0, next.frame)
-  if (next.layer === loc.value.layer && next.frame === loc.value.frame) return
+export function setLoc(patch: { layer?: number; frame?: number }) {
+  const want = { ...loc.value, ...patch }
+  const moved = want.layer !== loc.value.layer || want.frame !== loc.value.frame
   batch(() => {
+    // A group lives on one keyframe, so leaving that frame leaves the group.
+    while (moved && loc.value.groups?.length) exitEdit()
+    const next = { ...loc.value, ...patch }
+    next.layer = Math.min(Math.max(0, next.layer), Math.max(0, layers.value.length - 1))
+    next.frame = Math.max(0, next.frame)
+    if (next.layer === loc.value.layer && next.frame === loc.value.frame) return
     selection.value = new Set()
     loc.value = next
+  })
+}
+/** Double-click a group or instance: edit its contents in place. */
+export function enterEdit(item: Group | Instance) {
+  stop()
+  const matrix = multiply(ctxMatrix.value, item.matrix)
+  batch(() => {
+    parents.value = [...parents.value, loc.value]
+    loc.value =
+      item.type === 'group'
+        ? { ...loc.value, groups: [...(loc.value.groups ?? []), item.id], matrix }
+        : { scene: loc.value.scene, symbol: item.symbolId, layer: 0, frame: 0, matrix }
+    selection.value = new Set()
+  })
+}
+/** Edit a symbol on its own (from the Library), with its registration point mid-stage. */
+export function editSymbol(id: string) {
+  stop()
+  batch(() => {
+    exitEdit(parents.value.length)
+    parents.value = [loc.value]
+    loc.value = { scene: loc.value.scene, symbol: id, layer: 0, frame: 0, isolated: true, matrix: translation(doc.value.width / 2, doc.value.height / 2) }
+    selection.value = new Set()
+  })
+}
+/** Step back out of `levels` groups or symbols. */
+export function exitEdit(levels = 1) {
+  const trail = parents.value
+  const keep = Math.max(0, trail.length - levels)
+  if (keep === trail.length) return
+  stop()
+  batch(() => {
+    loc.value = trail[keep]
+    parents.value = trail.slice(0, keep)
+    selection.value = new Set()
   })
 }
 /** Whether the current layer can be drawn on at the current frame. */
 export const canEdit = computed(() => {
   const l = layers.value[loc.value.layer]
-  return l.visible && !l.locked && !!keyframeAt(l, loc.value.frame)
+  return !!l && l.visible && !l.locked && !!getItems(doc.value, loc.value)
 })
 
 // Playback in the editor (Control > Play). Stops at the last frame unless Loop Playback is on.
@@ -112,16 +167,23 @@ export function play() {
   }, 1000 / doc.value.fps)
 }
 
+export const items = computed(() => getItems(doc.value, loc.value) ?? [])
+/** Items as last committed: the base that drag previews are rebuilt from. */
+export const baseItems = computed(() => getItems(committed.value, loc.value) ?? [])
+/** Replace the current container's items, as a preview (default) or a committed edit. */
+export function editItems(next: Item[], final = false) {
+  const d = setItems(committed.value, loc.value, next)
+  final ? commit(d) : (doc.value = d)
+}
+// The raw-drawing paths within those items.
 export const paths = computed(() => getPaths(doc.value, loc.value))
-/** Paths as last committed: the base that drag previews are rebuilt from. */
 export const basePaths = computed(() => getPaths(committed.value, loc.value))
-/** Replace the current keyframe's paths, as a preview (default) or a committed edit. */
 export function editPaths(next: Path[], final = false) {
   const d = setPaths(committed.value, loc.value, next)
   final ? commit(d) : (doc.value = d)
 }
 
-export const selection = signal<Set<string>>(new Set()) // path ids
+export const selection = signal<Set<string>>(new Set()) // ids of paths and of whole items (groups, instances)
 export const marquee = signal<Rect | null>(null)
 /** While the Arrow tool drags the selection: how far, in document units. Applied to the document on drop. */
 export const dragOffset = signal<Point | null>(null)

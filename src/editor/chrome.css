@@ -852,3 +852,103 @@ input.tl-name {
   font: 12px/1.3 monospace;
   pointer-events: none;
 }
+
+/* Breadcrumb in the information bar */
+.crumb {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px;
+  border: 0;
+  background: none;
+  white-space: nowrap;
+}
+.crumb:not(:disabled):hover {
+  box-shadow: var(--thin-raised);
+}
+.crumb:disabled {
+  color: inherit;
+  font-weight: bold;
+}
+.infobar {
+  overflow: hidden;
+}
+
+/* Library */
+.library {
+  display: flex;
+  flex-direction: column;
+}
+.library-count {
+  padding: 2px 4px;
+}
+.library-preview {
+  align-self: center;
+  width: calc(100% - 8px);
+  max-width: 200px;
+  box-shadow: var(--sunken);
+  box-sizing: border-box;
+  padding: 2px;
+  background: #fff;
+}
+.library-head {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  padding: 1px 6px;
+  box-shadow: var(--thin-raised);
+}
+.library-list {
+  min-height: calc(var(--row) * 3);
+  max-height: calc(var(--row) * 6);
+  overflow-y: auto;
+  background: #fff;
+  box-shadow: var(--thin-sunken);
+}
+.library-list li {
+  min-height: var(--row);
+  box-sizing: border-box;
+  touch-action: none;
+}
+.library-list li.selected {
+  background: var(--select);
+  color: #fff;
+}
+
+/* Modal dialog */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.15);
+}
+.dialog {
+  width: min(320px, calc(100vw - 16px));
+  background: var(--face);
+  box-shadow: var(--raised), 3px 3px 6px rgba(0, 0, 0, 0.5);
+  padding: 3px;
+}
+.dialog-body {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: start;
+  padding: 12px 10px 8px;
+}
+.dialog-radios {
+  display: grid;
+  gap: 4px;
+}
+.dialog-buttons {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+.dialog-buttons .btn {
+  min-width: 70px;
+  min-height: max(22px, var(--row));
+}

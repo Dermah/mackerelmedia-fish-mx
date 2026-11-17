@@ -1,8 +1,10 @@
 import { effect } from '@preact/signals'
 import { useEffect, useRef } from 'preact/hooks'
 import type { Point } from '../core/model'
-import { drawFrame } from '../core/render'
-import { canEdit, doc, dragOffset, loc, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { apply, invert } from '../core/matrix'
+import { timelineOf } from '../core/model'
+import { drawItems, drawTimeline } from '../core/render'
+import { canEdit, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { drawOverlay, pickLayer, tools, type ToolEvent } from './stageTools'
 
 // Diagnostic readout for problems that only show on a real device: open the app with ?debug.
@@ -10,6 +12,15 @@ const hud = location.search.includes('debug')
   ? document.body.appendChild(Object.assign(document.createElement('pre'), { className: 'hud' }))
   : null
 const stats = { frames: 0, events: 0, slowest: 0, started: performance.now() }
+
+let canvasEl: HTMLCanvasElement | null = null
+/** A window position as a point in the container being edited, or null if it is not over the stage. */
+export function clientToLocal(clientX: number, clientY: number): Point | null {
+  const r = canvasEl?.getBoundingClientRect()
+  if (!r || clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) return null
+  const v = view.value
+  return apply(invert(ctxMatrix.value), { x: (clientX - r.left - v.x) / v.zoom, y: (clientY - r.top - v.y) / v.zoom })
+}
 
 let spaceDown = false
 addEventListener('keydown', (e) => e.code === 'Space' && !(e.target as Element).closest?.('input, select, button') && (spaceDown = true))
@@ -25,6 +36,7 @@ export function Stage() {
 
   useEffect(() => {
     const canvas = ref.current!
+    canvasEl = canvas
     const ctx = canvas.getContext('2d')!
 
     const draw = () => {
@@ -38,18 +50,39 @@ export function Stage() {
       ctx.scale(v.zoom, v.zoom)
       ctx.fillStyle = d.background
       ctx.fillRect(0, 0, d.width, d.height)
-      const { scene, frame } = loc.value
-      if (onion.value !== 'off' && !playing.value) {
-        // Onion skin: two frames either side of the playhead, fainter with distance.
-        for (const d2 of [-2, 2, -1, 1]) {
-          if (frame + d2 < 0 || frame + d2 >= totalFrames.value) continue
-          ctx.globalAlpha = Math.abs(d2) === 1 ? 0.35 : 0.18
-          drawFrame(ctx, d, scene, frame + d2, { outline: onion.value === 'outline' })
-        }
+      const l = loc.value
+      const timeline = timelineOf(d, l)
+      const root = parents.value[0]
+      const rootTimeline = root && !l.isolated && timelineOf(d, root)
+      if (rootTimeline) {
+        // Editing in place: everything else stays visible but faded.
+        ctx.globalAlpha = 0.35
+        drawTimeline(ctx, d, rootTimeline, root.frame)
         ctx.globalAlpha = 1
       }
+      ctx.transform(...ctxMatrix.value)
+      if (l.isolated) {
+        // Editing a symbol on its own: mark its registration point.
+        ctx.strokeStyle = '#000'
+        ctx.lineWidth = 1 / pxScale()
+        const arm = 5 / pxScale()
+        ctx.stroke(new Path2D(`M${-arm} 0H${arm}M0 ${-arm}V${arm}`))
+      }
       const off = dragOffset.value
-      drawFrame(ctx, d, scene, frame, { moved: off && { ids: selection.value, ...off } })
+      const moved = off && { ids: selection.value, ...off }
+      if (l.groups?.length) drawItems(ctx, d, items.value, { moved })
+      else if (timeline) {
+        if (onion.value !== 'off' && !playing.value) {
+          // Onion skin: two frames either side of the playhead, fainter with distance.
+          for (const step of [-2, 2, -1, 1]) {
+            if (l.frame + step < 0 || l.frame + step >= totalFrames.value) continue
+            ctx.globalAlpha = Math.abs(step) === 1 ? 0.35 : 0.18
+            drawTimeline(ctx, d, timeline, l.frame + step, { outline: onion.value === 'outline' })
+          }
+          ctx.globalAlpha = 1
+        }
+        drawTimeline(ctx, d, timeline, l.frame, { moved })
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.strokeStyle = '#000'
       ctx.lineWidth = 1
@@ -81,7 +114,7 @@ export function Stage() {
     // faster than a phone could flush it, which exhausted memory during drags.
     let queued = 0
     const stop = effect(() => {
-      void [view.value, doc.value, loc.value, selection.value, marquee.value, dragOffset.value, onion.value, playing.value]
+      void [view.value, doc.value, loc.value, selection.value, marquee.value, dragOffset.value, onion.value, playing.value, tool.value]
       queued ||= requestAnimationFrame(() => ((queued = 0), draw()))
     })
     return () => (resize.disconnect(), stop(), cancelAnimationFrame(queued))
@@ -93,7 +126,7 @@ export function Stage() {
     const v = view.value
     return {
       screen,
-      pt: { x: (screen.x - v.x) / v.zoom, y: (screen.y - v.y) / v.zoom },
+      pt: apply(invert(ctxMatrix.value), { x: (screen.x - v.x) / v.zoom, y: (screen.y - v.y) / v.zoom }),
       shift: e.shiftKey || mods.value.shift,
       alt: e.altKey || mods.value.alt,
       ctrl: e.ctrlKey || e.metaKey || mods.value.ctrl,

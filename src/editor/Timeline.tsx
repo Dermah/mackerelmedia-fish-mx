@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { hasArt } from '../core/items'
 import type { Doc, Layer } from '../core/model'
 import { moveFrame, moveLayer, setLayers, updateLayer } from '../core/timeline'
 import { Icon, type IconName } from './icons'
@@ -9,12 +10,12 @@ import { commit, committed, doc, layers, loc, onion, setLoc, stop, totalFrames }
 
 const cssPx = (el: Element, name: string) => parseFloat(getComputedStyle(el).getPropertyValue(name))
 const edit = (fn: (d: Doc) => Doc) => commit(fn(committed.value))
-const patchLayer = (i: number, patch: Partial<Layer>) => edit((d) => updateLayer(d, loc.value.scene, i, (l) => ({ ...l, ...patch })))
+const patchLayer = (i: number, patch: Partial<Layer>) => edit((d) => updateLayer(d, loc.value, i, (l) => ({ ...l, ...patch })))
 type Flag = 'visible' | 'locked' | 'outline'
 // Header icons flip the whole column: on for every layer unless it already is.
 const toggleAll = (key: Flag) => {
   const on = !layers.value.every((l) => l[key])
-  edit((d) => setLayers(d, loc.value.scene, layers.value.map((l) => ({ ...l, [key]: on }))))
+  edit((d) => setLayers(d, loc.value, layers.value.map((l) => ({ ...l, [key]: on }))))
 }
 
 const frameMenu = ['Insert Frame', 'Remove Frames', '-', 'Insert Keyframe', 'Insert Blank Keyframe', 'Clear Keyframe']
@@ -72,7 +73,7 @@ export function Timeline() {
       setDrop(null)
       const to = target(ev)
       if (ev.type === 'pointerup' && far(ev) && to !== from) {
-        edit((d) => moveLayer(d, loc.value.scene, from, to))
+        edit((d) => moveLayer(d, loc.value, from, to))
         setLoc({ layer: to })
       }
     }
@@ -98,7 +99,7 @@ export function Timeline() {
       const to = target(ev as PointerEvent)
       if (to.layer === cur && to.frame === frame) return
       stop()
-      edit((d) => moveFrame(d, loc.value.scene, cur, frame, to.layer, to.frame))
+      edit((d) => moveFrame(d, loc.value, cur, frame, to.layer, to.frame))
       setLoc(to)
     }
     on('pointermove', (ev) => setDropAt(target(ev as PointerEvent)))
@@ -179,7 +180,7 @@ export function Timeline() {
                 <div class="tl-row" onClick={(e) => pick(e, i)} onContextMenu={(e) => (pick(e, i), showContext(e, frameMenu))}>
                   {l.keyframes.map((k) => (
                     <i
-                      class={'span' + (k.items.some((it) => it.paths.length) ? ' filled' : '') + (k.duration > 1 ? ' long' : '')}
+                      class={'span' + (hasArt(k.items) ? ' filled' : '') + (k.duration > 1 ? ' long' : '')}
                       style={`left:calc(${k.index} * var(--fw));width:calc(${k.duration} * var(--fw))`}
                     />
                   ))}

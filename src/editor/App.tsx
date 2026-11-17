@@ -5,7 +5,8 @@ import { ContextMenu, MenuBar } from './MenuBar'
 import { Panel } from './Panel'
 import { bottomPanels, sidePanels, type PanelDef } from './panels'
 import { Stage } from './Stage'
-import { isPhone, showFrame, view } from './state'
+import { SymbolDialog } from './Dialog'
+import { doc, exitEdit, isPhone, loc, parents, showFrame, view } from './state'
 import { Timeline } from './Timeline'
 import { ToolsPanel } from './ToolsPanel'
 
@@ -53,14 +54,23 @@ const zooms = [25, 50, 100, 200, 400, 800]
 
 function InfoBar() {
   const pct = Math.round(view.value.zoom * 100)
+  const trail = [...parents.value, loc.value]
   const pick = (v: string) => {
     if (v === 'frame') showFrame()
     else if (v !== 'now') showFrame(+v / 100)
   }
   return (
     <div class="infobar">
-      <Icon name="scene" />
-      <span>Scene 1</span>
+      {trail.length > 1 && (
+        <button class="tl-btn" title="Back" aria-label="Back" onClick={() => exitEdit()}>◂</button>
+      )}
+      {trail.map((at, i) => (
+        // Breadcrumb: click an earlier step to go back out to it.
+        <button class="crumb" disabled={i === trail.length - 1} onClick={() => exitEdit(trail.length - 1 - i)}>
+          <Icon name={at.groups?.length ? 'folder' : at.symbol ? 'symbol' : 'scene'} />
+          {at.groups?.length ? 'Group' : at.symbol ? (doc.value.library[at.symbol]?.name ?? '?') : doc.value.scenes[at.scene].name}
+        </button>
+      ))}
       <span class="spacer" />
       <button class="tl-btn" title="Edit Scene" aria-label="Edit Scene"><Icon name="scene" /></button>
       <button class="tl-btn" title="Edit Symbols" aria-label="Edit Symbols"><Icon name="symbol" /></button>
@@ -103,6 +113,7 @@ export function App() {
       {phone && <Dock panels={[...bottomPanels].reverse().concat(sidePanels)} />}
       <ColorPopup />
       <ContextMenu />
+      <SymbolDialog />
     </div>
   )
 }

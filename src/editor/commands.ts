@@ -1,25 +1,54 @@
-import { translate } from '../core/geom'
-import { emptyDoc, parseDoc, type Layer } from '../core/model'
+import { breakApart, convertToSymbol, deleteSelection, groupSelection, transformSelection } from '../core/items'
+import { translation } from '../core/matrix'
+import { emptyDoc, newId, newLayer, parseDoc, type Item, type Layer } from '../core/model'
 import { addLayer, clearKeyframe, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
+import { askSymbol } from './Dialog'
 import {
-  basePaths, commit, committed, editPaths, loadDoc, loc, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
+  baseItems, commit, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
 } from './state'
 
+const edit = (next: Item[]) => editItems(next, true)
 const clear = () => {
   const sel = selection.value
   if (!sel.size) return
-  editPaths(basePaths.value.filter((p) => !sel.has(p.id)), true)
+  edit(deleteSelection(baseItems.value, sel))
   selection.value = new Set()
 }
-const selectAll = () => (selection.value = new Set(basePaths.value.map((p) => p.id)))
+const selectAll = () => (selection.value = new Set(baseItems.value.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id]))))
 const deselect = () => (selection.value = new Set())
-const nudge = (dx: number, dy: number) => {
-  const sel = selection.value
-  if (sel.size) editPaths(basePaths.value.map((p) => (sel.has(p.id) ? { ...p, cmds: translate(p.cmds, dx, dy) } : p)), true)
+const nudge = (dx: number, dy: number) => selection.value.size && edit(transformSelection(baseItems.value, selection.value, translation(dx, dy)))
+
+const group = () => {
+  const made = groupSelection(baseItems.value, selection.value)
+  if (!made) return
+  edit(made.items)
+  selection.value = new Set([made.group.id])
 }
+const release = (instances: boolean) => () => {
+  const out = breakApart(committed.value, baseItems.value, selection.value, instances)
+  if (!out.released.size) return
+  edit(out.items)
+  selection.value = out.released
+}
+const symbolName = () => `Symbol ${Object.keys(committed.value.library).length + 1}`
+const toSymbol = () => {
+  if (!selection.value.size) return
+  askSymbol('Convert to Symbol', symbolName(), (name, kind) => {
+    const made = convertToSymbol(committed.value, loc.value, selection.value, name, kind)
+    if (!made) return
+    commit(made.doc)
+    selection.value = new Set([made.instance.id])
+  })
+}
+const newSymbol = () =>
+  askSymbol('Create New Symbol', symbolName(), (name, kind) => {
+    const id = newId()
+    commit({ ...committed.value, library: { ...committed.value.library, [id]: { id, name, kind, timeline: { layers: [newLayer('Layer 1')] } } } })
+    editSymbol(id)
+  })
 
 const newDoc = () => {
-  if (!basePaths.value.length || confirm('Discard the current document and start a new one?')) loadDoc(emptyDoc())
+  if (!baseItems.value.length || confirm('Discard the current document and start a new one?')) loadDoc(emptyDoc())
 }
 const save = () => {
   const a = document.createElement('a')
@@ -47,8 +76,8 @@ const open = () => {
 // Timeline commands act on the current layer at the frame under the playhead.
 const onLayer = (fn: (l: Layer, frame: number) => Layer) => () => {
   stop()
-  const { scene, layer, frame } = loc.value
-  commit(updateLayer(committed.value, scene, layer, (l) => fn(l, frame)))
+  const { layer, frame } = loc.value
+  commit(updateLayer(committed.value, loc.value, layer, (l) => fn(l, frame)))
   selection.value = new Set()
 }
 const frame = onLayer(insertFrame)
@@ -58,12 +87,12 @@ const blankKeyframe = onLayer((l, f) => insertKeyframe(l, f, true))
 const clearKey = onLayer(clearKeyframe)
 const insertLayer = () => {
   stop()
-  commit(addLayer(committed.value, loc.value.scene, loc.value.layer)) // takes the current index, so it becomes current
+  commit(addLayer(committed.value, loc.value, loc.value.layer)) // takes the current index, so it becomes current
   selection.value = new Set()
 }
 const removeLayer = () => {
   stop()
-  commit(deleteLayer(committed.value, loc.value.scene, loc.value.layer))
+  commit(deleteLayer(committed.value, loc.value, loc.value.layer))
   selection.value = new Set()
   setLoc({})
 }
@@ -85,6 +114,12 @@ export const actions: Record<string, () => void> = {
   Clear: clear,
   'Select All': selectAll,
   'Deselect All': deselect,
+  Group: group,
+  Ungroup: release(false),
+  'Break Apart': release(true),
+  'Convert to Symbol...': toSymbol,
+  'New Symbol...': newSymbol,
+  'Edit Symbols': () => exitEdit(parents.value.length),
   Layer: insertLayer,
   Frame: frame,
   'Remove Frames': removeFrames,
@@ -115,7 +150,11 @@ addEventListener('keydown', (e) => {
   const ctrl = e.ctrlKey || e.metaKey
   const k = e.key.toLowerCase()
   const run =
-    k === 'f5' ? (e.shiftKey ? removeFrames : frame)
+    k === 'f8' ? (ctrl ? newSymbol : toSymbol)
+    : ctrl && k === 'g' ? (e.shiftKey ? release(false) : group)
+    : ctrl && k === 'b' ? release(true)
+    : ctrl && k === 'e' ? () => exitEdit(parents.value.length)
+    : k === 'f5' ? (e.shiftKey ? removeFrames : frame)
     : k === 'f6' ? (e.shiftKey ? clearKey : keyframe)
     : k === 'f7' ? blankKeyframe
     : k === 'enter' && !ctrl ? togglePlay
