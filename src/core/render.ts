@@ -72,7 +72,9 @@ export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[]
     draw()
     ctx.translate(-moved.x, -moved.y)
   }
-  items.forEach((item, n) => {
+  let n = -1 // stacking position among groups, instances and text: raw drawing coming or going doesn't restart clips
+  items.forEach((item) => {
+    if (item.type !== 'shape') n++
     if (item.type === 'shape') {
       for (const p of item.paths) shifted(p.id, () => drawPath(ctx, p, opts.color, opts.ct))
       return
