@@ -2,7 +2,7 @@ import { effect } from '@preact/signals'
 import { useEffect, useRef } from 'preact/hooks'
 import type { Point } from '../core/model'
 import { drawFrame } from '../core/render'
-import { doc, loc, marquee, mods, revert, selection, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { doc, dragOffset, loc, marquee, mods, revert, selection, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { drawOverlay, tools, type ToolEvent } from './stageTools'
 
 let spaceDown = false
@@ -31,7 +31,8 @@ export function Stage() {
       ctx.scale(v.zoom, v.zoom)
       ctx.fillStyle = d.background
       ctx.fillRect(0, 0, d.width, d.height)
-      drawFrame(ctx, d, loc.value.scene, loc.value.frame)
+      const off = dragOffset.value
+      drawFrame(ctx, d, loc.value.scene, loc.value.frame, off && { ids: selection.value, ...off })
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.strokeStyle = '#000'
       ctx.lineWidth = 1
@@ -52,7 +53,7 @@ export function Stage() {
     // faster than a phone could flush it, which exhausted memory during drags.
     let queued = 0
     const stop = effect(() => {
-      void [view.value, doc.value, loc.value, selection.value, marquee.value]
+      void [view.value, doc.value, loc.value, selection.value, marquee.value, dragOffset.value]
       queued ||= requestAnimationFrame(() => ((queued = 0), draw()))
     })
     return () => (resize.disconnect(), stop(), cancelAnimationFrame(queued))

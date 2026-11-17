@@ -74,6 +74,8 @@ export function editPaths(next: Path[], final = false) {
 
 export const selection = signal<Set<string>>(new Set()) // path ids
 export const marquee = signal<Rect | null>(null)
+/** While the Arrow tool drags the selection: how far, in document units. Applied to the document on drop. */
+export const dragOffset = signal<Point | null>(null)
 
 // View: stage point p appears on screen at p * zoom + (x, y).
 export const view = signal({ zoom: 1, x: 0, y: 0 })

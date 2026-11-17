@@ -33,11 +33,28 @@ export function drawPath(ctx: CanvasRenderingContext2D, path: Path) {
   }
 }
 
-/** Draws one frame of a scene in document coordinates; the caller sets the transform. */
-export function drawFrame(ctx: CanvasRenderingContext2D, doc: Doc, scene: number, frame: number) {
+/**
+ * Draws one frame of a scene in document coordinates; the caller sets the transform.
+ * `moved` draws some paths offset without changing them, so a drag reuses the same
+ * cached Path2D every frame instead of building new geometry per pointer move.
+ */
+export function drawFrame(
+  ctx: CanvasRenderingContext2D,
+  doc: Doc,
+  scene: number,
+  frame: number,
+  moved?: { ids: Set<string>; x: number; y: number } | null,
+) {
   const layers = doc.scenes[scene].timeline.layers
   for (let i = layers.length - 1; i >= 0; i--) {
     if (!layers[i].visible) continue
-    for (const item of keyframeAt(layers[i], frame)?.items ?? []) item.paths.forEach((p) => drawPath(ctx, p))
+    for (const item of keyframeAt(layers[i], frame)?.items ?? [])
+      for (const p of item.paths) {
+        if (moved?.ids.has(p.id)) {
+          ctx.translate(moved.x, moved.y)
+          drawPath(ctx, p)
+          ctx.translate(-moved.x, -moved.y)
+        } else drawPath(ctx, p)
+      }
   }
 }

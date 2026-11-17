@@ -2,7 +2,7 @@ import { bounds, contains, lineCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, s
 import { newId, type Cmd, type Path, type Point } from '../core/model'
 import { path2d } from '../core/render'
 import {
-  basePaths, coarse, commit, doc, editPaths, fillColor, marquee, paths, revert, selection, strokeColor, strokeWidth, view, zoomAt,
+  basePaths, coarse, commit, doc, dragOffset, editPaths, fillColor, marquee, paths, revert, selection, strokeColor, strokeWidth, view, zoomAt,
 } from './state'
 
 export type ToolEvent = { pt: Point; screen: Point; shift: boolean; alt: boolean; ctrl: boolean }
@@ -77,12 +77,6 @@ function hit(pt: Point): Path | undefined {
 
 let mode: 'move' | 'marquee' | null = null
 let lastClick = { id: '', t: 0 }
-const moveSelection = (e: ToolEvent) => {
-  const sel = selection.value
-  const dx = e.pt.x - start.pt.x, dy = e.pt.y - start.pt.y
-  editPaths(basePaths.value.map((p) => (sel.has(p.id) ? { ...p, cmds: translate(p.cmds, dx, dy) } : p)))
-}
-
 const arrow: StageTool = {
   down(e) {
     start = e
@@ -108,15 +102,16 @@ const arrow: StageTool = {
   },
   move(e) {
     if (mode === 'marquee') marquee.value = rectFrom(start.pt, e.pt)
-    else if (mode === 'move' && dragged(e)) moveSelection(e)
+    else if (mode === 'move' && (dragOffset.value || dragged(e))) dragOffset.value = { x: e.pt.x - start.pt.x, y: e.pt.y - start.pt.y }
   },
-  up(e) {
-    if (mode === 'move' && dragged(e)) {
-      moveSelection(e)
-      commit(doc.value)
+  up() {
+    const off = dragOffset.value
+    if (off) {
+      const sel = selection.value
+      editPaths(basePaths.value.map((p) => (sel.has(p.id) ? { ...p, cmds: translate(p.cmds, off.x, off.y) } : p)), true)
     } else if (mode === 'marquee' && marquee.value) {
       const box = marquee.value
-      const sel = new Set(e.shift ? selection.value : [])
+      const sel = new Set(start.shift ? selection.value : [])
       for (const p of paths.value) if (contains(box, bounds(p.cmds))) sel.add(p.id)
       selection.value = sel
     }
@@ -125,6 +120,7 @@ const arrow: StageTool = {
   cancel() {
     mode = null
     marquee.value = null
+    dragOffset.value = null
   },
 }
 
@@ -139,38 +135,50 @@ export const tools: Record<string, StageTool> = {
 }
 
 // Flash marks selected fills and lines with a fine dot texture rather than a bounding box.
+// The tile is built in whole device pixels and drawn unscaled, so the dots stay crisp at any zoom.
 let hatch: CanvasPattern | null = null
+let hatchScale = 0
 function hatchPattern(ctx: CanvasRenderingContext2D) {
-  if (!hatch) {
+  const k = Math.max(1, Math.round(devicePixelRatio))
+  if (!hatch || hatchScale !== k) {
     const c = document.createElement('canvas')
-    c.width = c.height = 4
+    c.width = c.height = 4 * k
     const g = c.getContext('2d')!
     g.fillStyle = '#fff'
-    g.fillRect(0, 0, 1, 1)
-    g.fillRect(2, 2, 1, 1)
+    g.fillRect(0, 0, k, k)
+    g.fillRect(2 * k, 2 * k, k, k)
     g.fillStyle = 'rgba(0,0,0,.3)'
-    g.fillRect(2, 0, 1, 1)
-    g.fillRect(0, 2, 1, 1)
+    g.fillRect(2 * k, 0, k, k)
+    g.fillRect(0, 2 * k, k, k)
     hatch = ctx.createPattern(c, 'repeat')!
+    hatchScale = k
   }
   return hatch
 }
 
-/** Editor decorations drawn over the document, in screen pixels. */
+/** Editor decorations drawn over the document. Expects the context in screen pixels. */
 export function drawOverlay(ctx: CanvasRenderingContext2D) {
   const v = view.value
-  const toScreen = new DOMMatrix([v.zoom, 0, 0, v.zoom, v.x, v.y])
   const sel = selection.value
-  ctx.fillStyle = ctx.strokeStyle = hatchPattern(ctx)
-  for (const p of paths.value) {
-    if (!sel.has(p.id)) continue
-    const sp = new Path2D()
-    sp.addPath(path2d(p.cmds), toScreen)
-    if (p.fill) ctx.fill(sp, 'evenodd')
-    if (p.stroke) {
-      ctx.lineWidth = p.stroke.width * v.zoom + 2
-      ctx.stroke(sp)
+  const off = dragOffset.value
+  if (sel.size) {
+    // Drawn in document space with the cached Path2D objects; the pattern is scaled back to device pixels.
+    const pattern = hatchPattern(ctx)
+    pattern.setTransform(new DOMMatrix().scale(1 / (v.zoom * devicePixelRatio)))
+    ctx.save()
+    ctx.translate(v.x, v.y)
+    ctx.scale(v.zoom, v.zoom)
+    if (off) ctx.translate(off.x, off.y)
+    ctx.fillStyle = ctx.strokeStyle = pattern
+    for (const p of paths.value) {
+      if (!sel.has(p.id)) continue
+      if (p.fill) ctx.fill(path2d(p.cmds), 'evenodd')
+      if (p.stroke) {
+        ctx.lineWidth = p.stroke.width + 2 / v.zoom
+        ctx.stroke(path2d(p.cmds))
+      }
     }
+    ctx.restore()
   }
   const m = marquee.value
   if (m) {
