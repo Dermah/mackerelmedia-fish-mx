@@ -1,5 +1,6 @@
 // The document model: plain JSON, immutable, saved as a .fish file.
 import type { Matrix } from './matrix'
+import { itemsAt, type Tween } from './tween'
 
 export type Point = { x: number; y: number }
 export type Rect = { x: number; y: number; w: number; h: number }
@@ -27,7 +28,7 @@ export type Item = Shape | Group | Instance // grows: Text | Bitmap
 export type SymbolKind = 'graphic' | 'movieclip' | 'button'
 export type Sym = { id: string; name: string; kind: SymbolKind; timeline: Timeline }
 
-export type Keyframe = { index: number; duration: number; items: Item[] }
+export type Keyframe = { index: number; duration: number; items: Item[]; tween?: Tween }
 export type Layer = {
   name: string
   visible: boolean
@@ -90,7 +91,9 @@ export function setTimeline(doc: Doc, at: Loc, timeline: Timeline): Doc {
 
 /** The items of the container being edited, or undefined if it no longer exists. */
 export function getItems(doc: Doc, loc: Loc): Item[] | undefined {
-  let items = keyframeAt(timelineOf(doc, loc)?.layers[loc.layer], loc.frame)?.items
+  const layer = timelineOf(doc, loc)?.layers[loc.layer]
+  const kf = keyframeAt(layer, loc.frame)
+  let items = kf && itemsAt(layer!, kf, loc.frame) // mid-tween: where the tween has carried them
   for (const id of loc.groups ?? []) {
     const g = items?.find((i) => i.id === id)
     items = g?.type === 'group' ? g.items : undefined
@@ -106,7 +109,12 @@ export function setItems(doc: Doc, loc: Loc, items: Item[]): Doc {
   if (!timeline || !layer || !kf || !getItems(doc, loc)) return doc
   const rebuild = (list: Item[], groups: string[]): Item[] =>
     groups.length ? list.map((i) => (i.id === groups[0] && i.type === 'group' ? { ...i, items: rebuild(i.items, groups.slice(1)) } : i)) : items
-  const keyframes = layer.keyframes.map((k) => (k === kf ? { ...kf, items: rebuild(kf.items, loc.groups ?? []) } : k))
+  // Editing part-way through a tween makes a keyframe there that carries on tweening, as in later Flash versions.
+  const split = !!kf.tween && loc.frame > kf.index
+  const keyframes = layer.keyframes.flatMap((k) =>
+    k !== kf ? [k]
+    : split ? [{ ...kf, duration: loc.frame - kf.index }, { index: loc.frame, duration: kf.index + kf.duration - loc.frame, tween: kf.tween, items: rebuild(itemsAt(layer, kf, loc.frame), loc.groups ?? []) }]
+    : [{ ...kf, items: rebuild(kf.items, loc.groups ?? []) }])
   return setTimeline(doc, loc, { layers: timeline.layers.map((l) => (l === layer ? { ...layer, keyframes } : l)) })
 }
 
@@ -173,6 +181,8 @@ export function parseDoc(text: string): Doc {
         if (k?.index !== next || !Number.isInteger(k.duration) || k.duration < 1) bad('bad keyframe')
         next += k.duration
         checkItems(k.items, 0)
+        const t = k.tween
+        if (t !== undefined && (t?.kind !== 'motion' || !num(t.ease) || !num(t.times) || !['auto', 'none', 'cw', 'ccw'].includes(t.rotate) || typeof t.scale !== 'boolean')) bad('bad tween')
       }
     }
   }

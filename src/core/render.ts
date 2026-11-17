@@ -1,5 +1,6 @@
 import { keyframeAt, type Cmd, type Doc, type Instance, type Item, type Path, type Sym, type Timeline } from './model'
 import { timelineLength } from './timeline'
+import { itemsAt } from './tween'
 
 // Paths are immutable, so a built Path2D can be cached against the command array.
 const cache = new WeakMap<Cmd[], Path2D>()
@@ -91,6 +92,6 @@ export function drawTimeline(ctx: CanvasRenderingContext2D, doc: Doc, timeline: 
     const k = layer.visible && keyframeAt(layer, frame)
     if (!k) continue
     const color = opts.outline || layer.outline ? (layer.color ?? '#4f80ff') : opts.color
-    drawItems(ctx, doc, k.items, { ...opts, color }, frame - k.index, depth)
+    drawItems(ctx, doc, itemsAt(layer, k, frame), { ...opts, color }, frame - k.index, depth)
   }
 }

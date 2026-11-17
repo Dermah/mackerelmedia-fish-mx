@@ -1,4 +1,5 @@
-import { copyItems } from './items'
+import { convertToSymbol, copyItems } from './items'
+import { defaultTween, itemsAt, type Tween } from './tween'
 import { keyframeAt, newLayer, setTimeline, timelineOf, type Doc, type Keyframe, type Layer, type Loc, type Timeline } from './model'
 
 // A layer's keyframes are contiguous spans starting at frame 0. Every operation here
@@ -49,7 +50,8 @@ export function insertKeyframe(l: Layer, frame: number, blank: boolean): Layer {
   const k = keyframeAt(l, frame)!
   if (k.index === frame) return l
   const head = { ...k, duration: frame - k.index }
-  const tail = { index: frame, duration: k.index + k.duration - frame, items: blank ? [] : copyItems(k.items) }
+  // F6 part-way through a tween keeps the tweened pose and carries the tween on from there
+  const tail = { index: frame, duration: k.index + k.duration - frame, items: blank ? [] : copyItems(itemsAt(l, k, frame)), ...(!blank && k.tween && { tween: k.tween }) }
   return { ...l, keyframes: l.keyframes.flatMap((x) => (x === k ? [head, tail] : [x])) }
 }
 
@@ -102,4 +104,30 @@ export function moveLayer(doc: Doc, at: Loc, from: number, to: number): Doc {
   const layers = [...layersOf(doc, at)]
   layers.splice(to, 0, ...layers.splice(from, 1))
   return setLayers(doc, at, layers)
+}
+
+/** Sets or (with undefined) removes the tween on the keyframe under `at.frame` on layer `at.layer`. */
+export const setTween = (doc: Doc, at: Loc, tween?: Tween): Doc =>
+  updateLayer(doc, at, at.layer, (l) => {
+    const k = keyframeAt(l, at.frame)
+    return { ...l, keyframes: l.keyframes.map((x) => (x !== k ? x : tween ? { ...x, tween } : { index: x.index, duration: x.duration, items: x.items })) }
+  })
+
+/**
+ * Insert > Create Motion Tween. Flash only tweens symbols and groups, so raw drawing on the keyframe
+ * is first turned into a graphic symbol ("Tween 1"). A span with no keyframe after it gets one on
+ * its last frame, so the tween has somewhere to go.
+ */
+export function createMotionTween(doc: Doc, at: Loc): Doc {
+  const k = keyframeAt(layersOf(doc, at)[at.layer], at.frame)
+  if (!k) return doc
+  if (k.items.some((i) => i.type === 'shape')) {
+    const all = new Set(k.items.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
+    const n = Object.values(doc.library).filter((s) => /^Tween \d+$/.test(s.name)).length + 1
+    doc = convertToSymbol(doc, { ...at, frame: k.index, groups: [] }, all, `Tween ${n}`, 'graphic')?.doc ?? doc
+  }
+  doc = updateLayer(doc, at, at.layer, (l) =>
+    k.duration > 1 && k.index + k.duration === layerLength(l) ? insertKeyframe(l, k.index + k.duration - 1, false) : l,
+  )
+  return setTween(doc, { ...at, frame: k.index }, keyframeAt(layersOf(doc, at)[at.layer], k.index)?.tween ?? defaultTween)
 }

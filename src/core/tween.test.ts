@@ -1,0 +1,61 @@
+import { expect, test } from 'vitest'
+import { rectCmds } from './geom'
+import { rotateAbout, translation, type Matrix } from './matrix'
+import { emptyDoc, getItems, setItems, type Doc, type Instance, type Loc } from './model'
+import { createMotionTween, insertFrame, insertKeyframe, layerLength, setTween, updateLayer } from './timeline'
+import { defaultTween, easeTime, itemsAt, tweenEnd, tweenMatrix } from './tween'
+
+const close = (m: Matrix, n: Matrix) => m.forEach((v, i) => expect(v).toBeCloseTo(n[i], 6))
+const at: Loc = { scene: 0, layer: 0, frame: 0 }
+const layer = (d: Doc) => d.scenes[0].timeline.layers[0]
+
+test('tweenMatrix lerps position and scale, and turns rigidly the short way round', () => {
+  close(tweenMatrix(translation(0, 0), translation(10, 20), 0.5, defaultTween), translation(5, 10))
+  close(tweenMatrix([1, 0, 0, 1, 0, 0], [3, 0, 0, 3, 0, 0], 0.5, defaultTween), [2, 0, 0, 2, 0, 0])
+  const o = { x: 0, y: 0 }
+  close(tweenMatrix(rotateAbout(0.1, o), rotateAbout(-0.1 + 2 * Math.PI, o), 0.5, defaultTween), rotateAbout(0, o))
+  close(tweenMatrix(rotateAbout(0, o), rotateAbout(0, o), 0.5, { ...defaultTween, rotate: 'cw', times: 1 }), rotateAbout(Math.PI, o))
+  close(tweenMatrix(rotateAbout(0, o), rotateAbout(Math.PI / 2, o), 0.5, { ...defaultTween, rotate: 'ccw', times: 0 }), rotateAbout(-Math.PI * 0.75, o))
+  close(tweenMatrix(rotateAbout(0.3, o), rotateAbout(1, o), 0.5, { ...defaultTween, rotate: 'none' }), rotateAbout(0.3, o))
+  close(tweenMatrix([1, 0, 0, 1, 0, 0], [4, 0, 0, 4, 0, 0], 0.5, { ...defaultTween, scale: false }), [1, 0, 0, 1, 0, 0])
+  close(tweenMatrix([-1, 0, 0, 1, 0, 0], [-1, 0, 0, 1, 8, 0], 0.5, defaultTween), [-1, 0, 0, 1, 4, 0]) // flipped stays flipped
+})
+
+test('easeTime keeps the ends and bends the middle', () => {
+  expect(easeTime(0, 100)).toBe(0)
+  expect(easeTime(1, -100)).toBe(1)
+  expect(easeTime(0.5, 100)).toBeGreaterThan(0.5) // ease out: fast start
+  expect(easeTime(0.5, -100)).toBeLessThan(0.5)
+})
+
+test('Create Motion Tween wraps raw drawing in a symbol, adds an end keyframe, and tweens between them', () => {
+  let d = emptyDoc()
+  d = setItems(d, at, [{ type: 'shape', id: 's', paths: [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 10, y: 10 }), fill: '#f00' }] }])
+  d = updateLayer(d, at, 0, (l) => insertFrame(l, 9))
+  d = createMotionTween(d, at)
+  expect(Object.values(d.library).map((s) => s.name)).toEqual(['Tween 1'])
+  const [k0, k1] = layer(d).keyframes
+  expect([k0.index, k0.duration, k1.index, k1.duration, layerLength(layer(d))]).toEqual([0, 9, 9, 1, 10])
+  expect(tweenEnd(layer(d), k0)).toBe(k1)
+  // move the end instance and check the halfway frame
+  const endLoc = { ...at, frame: 9 }
+  const inst = getItems(d, endLoc)!.find((i) => i.type === 'instance') as Instance
+  d = setItems(d, endLoc, [{ ...inst, matrix: translation(90, 0) }])
+  const mid = itemsAt(layer(d), layer(d).keyframes[0], 3).find((i) => i.type === 'instance') as Instance
+  close(mid.matrix, translation(30, 0))
+  expect(getItems(d, { ...at, frame: 3 })).toContainEqual(mid)
+})
+
+test('editing mid-tween splits a tweening keyframe there; F6 mid-tween keeps the pose', () => {
+  let d = emptyDoc()
+  d = updateLayer(d, at, 0, (l) => insertFrame(l, 4))
+  d = setItems(d, at, [{ type: 'group', id: 'g', matrix: translation(0, 0), items: [] }])
+  d = createMotionTween(d, at)
+  d = setItems(d, { ...at, frame: 4 }, [{ type: 'group', id: 'g', matrix: translation(40, 0), items: [] }])
+  const moved = setItems(d, { ...at, frame: 2 }, [{ type: 'group', id: 'g', matrix: translation(0, 50), items: [] }])
+  expect(layer(moved).keyframes.map((k) => [k.index, k.duration, !!k.tween])).toEqual([[0, 2, true], [2, 2, true], [4, 1, false]])
+  const f6 = updateLayer(d, at, 0, (l) => insertKeyframe(l, 1, false))
+  const g = layer(f6).keyframes[1].items[0] as Instance
+  close(g.matrix, translation(10, 0))
+  expect(layer(setTween(d, at)).keyframes[0].tween).toBeUndefined()
+})
