@@ -5,6 +5,12 @@ import { drawFrame } from '../core/render'
 import { doc, dragOffset, loc, marquee, mods, revert, selection, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { drawOverlay, tools, type ToolEvent } from './stageTools'
 
+// Diagnostic readout for problems that only show on a real device: open the app with ?debug.
+const hud = location.search.includes('debug')
+  ? document.body.appendChild(Object.assign(document.createElement('pre'), { className: 'hud' }))
+  : null
+const stats = { frames: 0, events: 0, slowest: 0, started: performance.now() }
+
 let spaceDown = false
 addEventListener('keydown', (e) => e.code === 'Space' && !(e.target as Element).closest?.('input, select, button') && (spaceDown = true))
 addEventListener('keyup', (e) => e.code === 'Space' && (spaceDown = false))
@@ -22,6 +28,7 @@ export function Stage() {
     const ctx = canvas.getContext('2d')!
 
     const draw = () => {
+      const t0 = performance.now()
       const dpr = devicePixelRatio
       const v = view.value, d = doc.value
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -38,6 +45,17 @@ export function Stage() {
       ctx.lineWidth = 1
       ctx.strokeRect(Math.round(v.x) - 0.5, Math.round(v.y) - 0.5, Math.round(d.width * v.zoom) + 1, Math.round(d.height * v.zoom) + 1)
       drawOverlay(ctx)
+      if (hud) {
+        const ms = performance.now() - t0
+        stats.slowest = Math.max(stats.slowest, ms)
+        const heap = (performance as { memory?: { usedJSHeapSize: number } }).memory
+        hud.textContent =
+          `frames ${++stats.frames}  events ${stats.events}\n` +
+          `draw ${ms.toFixed(1)}ms  slowest ${stats.slowest.toFixed(1)}ms\n` +
+          `canvas ${canvas.width}x${canvas.height}  dpr ${devicePixelRatio}\n` +
+          `heap ${heap ? (heap.usedJSHeapSize / 1e6).toFixed(1) : '?'}MB  nodes ${document.getElementsByTagName('*').length}\n` +
+          `up ${((performance.now() - stats.started) / 1000).toFixed(0)}s`
+      }
     }
 
     const resize = new ResizeObserver(() => {
@@ -93,6 +111,7 @@ export function Stage() {
     }
   }
   const move = (e: PointerEvent) => {
+  stats.events++
     if (!pointers.has(e.pointerId)) return
     const ev = toEvent(e)
     pointers.set(e.pointerId, ev.screen)
