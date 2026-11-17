@@ -202,13 +202,18 @@ export function copyFrames(doc: Doc, at: Loc, r: FrameRange): Layer[] {
 }
 
 /** Writes `clip` over the frames from layer `l0`, frame `f0` on, replacing what was there. Locked layers are skipped. */
-export function pasteFrames(doc: Doc, at: Loc, l0: number, f0: number, clip: Layer[]): Doc {
+/**
+ * Pastes `clip` at layer l0, frame f0, over what's there. With `replace`, as Edit > Paste Frames does in
+ * Flash, the `replace` selected frames give way to the clip and the frames after them move along to make room.
+ */
+export function pasteFrames(doc: Doc, at: Loc, l0: number, f0: number, clip: Layer[], replace?: number): Doc {
   return setLayers(doc, at, layersOf(doc, at).map((l, i) => {
     const src = clip[i - l0]
-    if (!src || l.locked) return l
+    if (!src || l.locked || isFolder(l)) return l
     const cells: (Cell | undefined)[] = cellsOf(l)
-    const fresh = { ...src, keyframes: src.keyframes.map((k) => ({ ...k, items: copyItems(k.items) })) }
-    cellsOf(fresh).forEach((c, j) => (cells[f0 + j] = c))
+    const fresh = cellsOf({ ...src, keyframes: src.keyframes.map((k) => ({ ...k, items: copyItems(k.items) })) })
+    if (replace === undefined) fresh.forEach((c, j) => (cells[f0 + j] = c))
+    else (cells.length = Math.max(cells.length, f0)), cells.splice(f0, replace, ...fresh)
     return rebuild(l, cells)
   }))
 }

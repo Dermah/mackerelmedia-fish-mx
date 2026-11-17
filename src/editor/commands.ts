@@ -114,9 +114,9 @@ const copyFrameRange = () => (frameClip = copyFrames(committed.value, loc.value,
 const clearFrameRange = () => (stop(), commit(clearFrames(committed.value, loc.value, frameRange())))
 const pasteFrameRange = () => {
   if (!frameClip) return
-  const { l0, f0 } = frameRange()
+  const { l0, f0, f1 } = frameRange()
   stop()
-  commit(pasteFrames(committed.value, loc.value, l0, f0, frameClip))
+  commit(pasteFrames(committed.value, loc.value, l0, f0, frameClip, f1 - f0 + 1))
   frameSel.value = { l0, f0, l1: Math.min(l0 + frameClip.length, layers.value.length) - 1, f1: f0 + Math.max(...frameClip.map(layerLength)) - 1 }
 }
 const selectAllFrames = () => (frameSel.value = { l0: 0, l1: layers.value.length - 1, f0: 0, f1: Math.max(0, totalFrames.value - 1) })

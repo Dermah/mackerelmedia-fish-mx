@@ -2,7 +2,7 @@ import { askLayer } from './Dialog'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { hasArt } from '../core/items'
 import type { Doc, Layer } from '../core/model'
-import { blockEnd, folded, isFolder, moveFrame, moveFrames, moveLayer, setLayers, updateLayer, type FrameRange } from '../core/timeline'
+import { blockEnd, copyFrames, folded, isFolder, moveFrame, pasteFrames, moveFrames, moveLayer, setLayers, updateLayer, type FrameRange } from '../core/timeline'
 import { tweenEnd } from '../core/tween'
 import { Icon, type IconName } from './icons'
 import { showContext } from './MenuBar'
@@ -136,8 +136,12 @@ export function Timeline() {
       const by = shift(ev as PointerEvent)
       if (!by.layer && !by.frame) return
       stop()
-      // a single ordinary frame is copied, as Flash did; a block moves
-      edit((d) => (block ? moveFrames(d, loc.value, block, by.layer, by.frame) : moveFrame(d, loc.value, cur, frame, cur + by.layer, frame + by.frame)))
+      // a single ordinary frame is copied, as Flash did; a block moves, or with Alt is copied
+      const alt = (ev as PointerEvent).altKey
+      edit((d) =>
+        !block ? moveFrame(d, loc.value, cur, frame, cur + by.layer, frame + by.frame)
+        : alt ? pasteFrames(d, loc.value, block.l0 + by.layer, block.f0 + by.frame, copyFrames(d, loc.value, block))
+        : moveFrames(d, loc.value, block, by.layer, by.frame))
       setLoc({ layer: cur + by.layer, frame: frame + by.frame })
       if (block) frameSel.value = { l0: block.l0 + by.layer, l1: block.l1 + by.layer, f0: block.f0 + by.frame, f1: block.f1 + by.frame }
     }
