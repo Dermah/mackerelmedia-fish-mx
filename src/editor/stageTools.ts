@@ -160,6 +160,8 @@ const arrow: StageTool = {
 // Free Transform. The box is the selection's bounding box; where the drag starts decides what it does:
 // a handle scales, the box edge skews, inside moves, just outside a corner rotates.
 const handleSize = () => (coarse ? 22 : 8) / pxScale()
+// Touch has no hover to reveal the rotate zone, so phones get a visible knob above the top-centre handle.
+const knobAt = (box: Rect) => (coarse ? { x: box.x + box.w / 2, y: box.y - 44 / pxScale() } : null)
 const handles = [0, 0.5, 1].flatMap((hy) => [0, 0.5, 1].filter((hx) => hx !== 0.5 || hy !== 0.5).map((hx) => ({ hx, hy })))
 const selBox = () => selectionBounds(doc.value, baseItems.value, selection.value)
 let transform: ((e: ToolEvent) => Matrix) | null = null
@@ -171,6 +173,13 @@ const rotateCursor = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="
 function transformFor(box: Rect, s: Point): Grab | null {
   const hs = handleSize()
   const pt = s
+  const c = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
+  const rotate: Grab = { cursor: rotateCursor, make: (e) => {
+    const turn = Math.atan2(e.pt.y - c.y, e.pt.x - c.x) - Math.atan2(s.y - c.y, s.x - c.x)
+    return rotateAbout(e.shift ? Math.round(turn / (Math.PI / 4)) * (Math.PI / 4) : turn, c) // shift: 45 degree steps
+  } }
+  const knob = knobAt(box)
+  if (knob && Math.hypot(pt.x - knob.x, pt.y - knob.y) < hs) return rotate
   const ratio = (now: number, from: number, anchor: number) => (Math.abs(from - anchor) < 1e-6 ? 1 : (now - anchor) / (from - anchor))
   for (const { hx, hy } of handles) {
     if (Math.abs(pt.x - (box.x + hx * box.w)) > hs || Math.abs(pt.y - (box.y + hy * box.h)) > hs) continue
@@ -198,14 +207,8 @@ function transformFor(box: Rect, s: Point): Grab | null {
     if (edges[0].d <= hs / 2) return edges[0]
     return { cursor: 'move', make: (e) => translation(e.pt.x - s.x, e.pt.y - s.y) }
   }
-  const c = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
   const nearCorner = [0, 1].some((hx) => [0, 1].some((hy) => Math.hypot(pt.x - box.x - hx * box.w, pt.y - box.y - hy * box.h) < hs * 3.5))
-  if (!nearCorner) return null
-  const from = Math.atan2(s.y - c.y, s.x - c.x)
-  return { cursor: rotateCursor, make: (e) => {
-    const turn = Math.atan2(e.pt.y - c.y, e.pt.x - c.x) - from
-    return rotateAbout(e.shift ? Math.round(turn / (Math.PI / 4)) * (Math.PI / 4) : turn, c) // shift: 45 degree steps
-  } }
+  return nearCorner ? rotate : null
 }
 
 /** Cursor for the Free Transform tool hovering at `pt`, so the scale, skew and rotate zones are findable. */
@@ -317,6 +320,18 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
       ctx.lineWidth = px
       ctx.strokeRect(box.x, box.y, box.w, box.h)
       for (const { hx, hy } of handles) ctx.fillRect(box.x + hx * box.w - hs / 2, box.y + hy * box.h - hs / 2, hs, hs)
+      const knob = knobAt(box)
+      if (knob) {
+        ctx.beginPath()
+        ctx.moveTo(knob.x, box.y)
+        ctx.lineTo(knob.x, knob.y)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.arc(knob.x, knob.y, hs * 0.7, 0, 2 * Math.PI)
+        ctx.fillStyle = '#fff'
+        ctx.fill()
+        ctx.stroke()
+      }
     }
   }
   const m = marquee.value
