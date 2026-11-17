@@ -2,7 +2,7 @@ import { effect } from '@preact/signals'
 import { useEffect, useRef } from 'preact/hooks'
 import type { Point } from '../core/model'
 import { drawFrame } from '../core/render'
-import { doc, loc, mods, revert, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { doc, loc, marquee, mods, revert, selection, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { drawOverlay, tools, type ToolEvent } from './stageTools'
 
 let spaceDown = false
@@ -48,8 +48,14 @@ export function Stage() {
       draw()
     })
     resize.observe(canvas)
-    const stop = effect(draw)
-    return () => (resize.disconnect(), stop())
+    // Redraw at most once per animation frame. Drawing on every pointer event queued canvas work
+    // faster than a phone could flush it, which exhausted memory during drags.
+    let queued = 0
+    const stop = effect(() => {
+      void [view.value, doc.value, loc.value, selection.value, marquee.value]
+      queued ||= requestAnimationFrame(() => ((queued = 0), draw()))
+    })
+    return () => (resize.disconnect(), stop(), cancelAnimationFrame(queued))
   }, [])
 
   const toEvent = (e: PointerEvent): ToolEvent => {
