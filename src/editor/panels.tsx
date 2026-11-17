@@ -1,3 +1,4 @@
+import { askDocument } from './Dialog'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { itemBounds, selectionBounds, symbolUses, wouldNest } from '../core/items'
@@ -122,9 +123,9 @@ function Properties() {
         </div>
         <div class="props-fields">
           <label>Size:</label>
-          <button class="btn">{d.width} x {d.height} pixels</button>
+          <button class="btn" onClick={askDocument}>{d.width} x {d.height} pixels</button>
           <label>Background:</label>
-          <span class="swatch" style={`background-color:${d.background}`} />
+          <span class="swatch" role="button" aria-label="Background colour" style={`background-color:${d.background}`} onClick={askDocument} />
           <label>Frame Rate:</label>
           <span>
             <input

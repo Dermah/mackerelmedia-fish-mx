@@ -131,3 +131,24 @@ export function wouldNest(doc: Doc, id: string, inside: string | undefined, dept
   const sym = doc.library[id]
   return !!sym && depth < 32 && instancesIn(sym.timeline).some((i) => wouldNest(doc, i.symbolId, inside, depth + 1))
 }
+
+export type ArrangeHow = 'front' | 'forward' | 'backward' | 'back'
+/** Modify > Arrange: moves the selected groups, instances and text up or down the stacking order. Raw drawing stays beneath them. */
+export function arrange(items: Item[], sel: Set<string>, how: ArrangeHow): Item[] {
+  const picked = (i: Item) => sel.has(i.id)
+  const rest = items.filter((i) => !isShape(i))
+  let out = rest
+  if (how === 'front') out = [...rest.filter((i) => !picked(i)), ...rest.filter(picked)]
+  else if (how === 'back') out = [...rest.filter(picked), ...rest.filter((i) => !picked(i))]
+  else {
+    out = [...rest]
+    const step = how === 'forward' ? 1 : -1
+    const at = out.flatMap((i, n) => (picked(i) ? [n] : []))
+    // step past one unselected neighbour each; the item nearest the end goes first so a block keeps its order
+    for (const n of step > 0 ? at.reverse() : at) {
+      const m = n + step
+      if (m >= 0 && m < out.length && !picked(out[m])) [out[n], out[m]] = [out[m], out[n]]
+    }
+  }
+  return [...items.filter(isShape), ...out]
+}

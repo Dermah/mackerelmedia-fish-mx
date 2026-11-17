@@ -1,14 +1,14 @@
-import { breakApart, convertToSymbol, copyItems, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
+import { arrange, breakApart, convertToSymbol, copyItems, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
 import { viewCentre } from './Stage'
 import { finishPen, penBusy } from './stageTools'
 import { publish, testing } from './TestMovie'
-import { translation } from '../core/matrix'
-import { emptyDoc, getItems, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
+import { rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
+import { emptyDoc, getItems, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
 import { addLayer, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
-import { askSymbol } from './Dialog'
+import { askDocument, askSymbol } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
-  tool,
+  tool, items, enterEdit,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -79,6 +79,21 @@ const openPanel = (id: string) => () => {
 }
 const windowPanels: Record<string, string> = {
   Timeline: 'timeline', Properties: 'props', Actions: 'actions', 'Color Mixer': 'mixer', 'Color Swatches': 'swatches', Library: 'library', Components: 'components', Answers: 'answers',
+}
+
+// Modify > Transform and Arrange
+const turn = (m: (c: Point) => Matrix) => () => {
+  const b = selectionBounds(committed.value, baseItems.value, selection.value)
+  if (b) edit(transformSelection(baseItems.value, selection.value, m({ x: b.x + b.w / 2, y: b.y + b.h / 2 })))
+}
+const removeTransform = () =>
+  selection.value.size && edit(mapSelection(baseItems.value, selection.value, (p) => p, (i) => ({ ...i, matrix: [1, 0, 0, 1, i.matrix[4], i.matrix[5]] })))
+const order = (how: ArrangeHow) => () => selection.value.size && edit(arrange(baseItems.value, selection.value, how))
+/** The one selected group or symbol instance, for Edit Selected / Edit in Place. */
+const editable = () => {
+  const sel = selection.value
+  const i = sel.size === 1 ? items.value.find((i) => sel.has(i.id)) : null
+  return i && (i.type === 'group' || i.type === 'instance') ? i : null
 }
 
 const duplicate = () => selection.value.size && place(picked(), 10, 10)
@@ -183,6 +198,21 @@ export const actions: Record<string, () => void> = {
   Paste: paste(false),
   'Paste in Place': paste(true),
   Duplicate: duplicate,
+  Scale: () => (tool.value = 'freeTransform'),
+  'Rotate and Skew': () => (tool.value = 'freeTransform'),
+  'Rotate 90° CW': turn((c) => rotateAbout(Math.PI / 2, c)),
+  'Rotate 90° CCW': turn((c) => rotateAbout(-Math.PI / 2, c)),
+  'Flip Vertical': turn((c) => scaleAbout(1, -1, c)),
+  'Flip Horizontal': turn((c) => scaleAbout(-1, 1, c)),
+  'Remove Transform': removeTransform,
+  'Bring to Front': order('front'),
+  'Bring Forward': order('forward'),
+  'Send Backward': order('backward'),
+  'Send to Back': order('back'),
+  'Edit Selected': () => { const i = editable(); if (i) enterEdit(i) },
+  'Edit in Place': () => { const i = editable(); if (i) enterEdit(i) },
+  'Edit All': () => exitEdit(parents.value.length),
+  'Document...': askDocument,
   'Zoom In': zoomBy(2),
   'Zoom Out': zoomBy(0.5),
   ...magnify,
@@ -256,6 +286,11 @@ addEventListener('keydown', (e) => {
   const run =
     // longest modifier combinations first: Ctrl+Alt+Shift+O must not reach Ctrl+O
     ctrl && e.altKey && e.shiftKey && k === 'o' ? actions.Outlines
+    : ctrl && e.shiftKey && e.code === 'Digit9' ? actions['Rotate 90° CW']
+    : ctrl && e.shiftKey && e.code === 'Digit7' ? actions['Rotate 90° CCW']
+    : ctrl && e.key === 'ArrowUp' ? actions[e.shiftKey ? 'Bring to Front' : 'Bring Forward']
+    : ctrl && e.key === 'ArrowDown' ? actions[e.shiftKey ? 'Send to Back' : 'Send Backward']
+    : ctrl && k === 'j' ? askDocument
     : ctrl && e.altKey && k === 't' ? () => (showTimeline.value = !showTimeline.value)
     : ctrl && (k === '=' || k === '+') ? actions['Zoom In']
     : ctrl && k === '-' ? actions['Zoom Out']

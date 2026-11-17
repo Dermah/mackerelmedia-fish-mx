@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { rectCmds } from './geom'
-import { breakApart, convertToSymbol, deleteSelection, groupSelection, itemBounds, selectionBounds, symbolUses, transformSelection, wouldNest } from './items'
-import { apply, invert, multiply, rotateAbout, scaleAbout, skewAbout, translation } from './matrix'
+import { arrange, breakApart, convertToSymbol, deleteSelection, groupSelection, itemBounds, selectionBounds, symbolUses, transformSelection, wouldNest } from './items'
+import { apply, invert, multiply, rotateAbout, scaleAbout, skewAbout, translation, type Matrix } from './matrix'
 import { emptyDoc, getItems, getPaths, parseDoc, setItems, setPaths, type Item, type Loc } from './model'
 
 const loc: Loc = { scene: 0, layer: 0, frame: 0 }
@@ -78,4 +78,15 @@ test('parseDoc rejects instances of symbols that are not in the library', () => 
   const made = convertToSymbol(start(), loc, new Set(['a']), 'S', 'graphic')!
   expect(() => parseDoc(JSON.stringify({ ...made.doc, library: {} }))).toThrow(/missing symbol/)
   expect(() => parseDoc(JSON.stringify(made.doc).replace('"matrix":[1,', '"matrix":["x",'))).toThrow(/transform/)
+})
+
+test('arrange moves items up and down the stack; raw drawing stays beneath', () => {
+  const g = (id: string) => ({ type: 'group' as const, id, matrix: [1, 0, 0, 1, 0, 0] as Matrix, items: [] })
+  const list: Item[] = [{ type: 'shape', id: 's', paths: [] }, g('a'), g('b'), g('c')]
+  const ids = (l: Item[]) => l.map((i) => i.id).join('')
+  expect(ids(arrange(list, new Set(['a']), 'front'))).toBe('sbca')
+  expect(ids(arrange(list, new Set(['c']), 'back'))).toBe('scab')
+  expect(ids(arrange(list, new Set(['a', 'b']), 'forward'))).toBe('scab')
+  expect(ids(arrange(list, new Set(['c']), 'backward'))).toBe('sacb')
+  expect(ids(arrange(list, new Set(['a']), 'backward'))).toBe('sabc')
 })

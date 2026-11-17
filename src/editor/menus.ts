@@ -204,5 +204,10 @@ export const menus = [
 
 /** Submenu contents, by the label of the item that opens them. Submenus not listed stay greyed. */
 export const submenus: Record<string, string[]> = {
+  Transform: [
+    'Free Transform', 'Distort', 'Envelope', 'Scale', 'Rotate and Skew', 'Scale and Rotate...\tCtrl+Alt+S', '-',
+    'Rotate 90° CW\tCtrl+Shift+9', 'Rotate 90° CCW\tCtrl+Shift+7', '-', 'Flip Vertical', 'Flip Horizontal', '-', 'Remove Transform',
+  ],
+  Arrange: ['Bring to Front\tCtrl+Shift+Up', 'Bring Forward\tCtrl+Up', 'Send Backward\tCtrl+Down', 'Send to Back\tCtrl+Shift+Down', '-', 'Lock\tCtrl+Alt+L', 'Unlock All\tCtrl+Alt+Shift+L'],
   Magnification: ['25%', '50%', '100%\tCtrl+1', '200%', '400%', '800%', '-', 'Show Frame\tCtrl+2', 'Show All\tCtrl+3'],
 }
