@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals'
+import { ColorPopup } from './ColorButton'
 import { Icon } from './icons'
 import { MenuBar } from './MenuBar'
 import { Panel } from './Panel'
@@ -100,6 +101,7 @@ export function App() {
         )}
       </div>
       {phone && <Dock panels={[...bottomPanels].reverse().concat(sidePanels)} />}
+      <ColorPopup />
     </div>
   )
 }

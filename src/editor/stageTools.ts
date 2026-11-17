@@ -1,5 +1,9 @@
-import type { Point } from '../core/model'
-import { view, zoomAt } from './state'
+import { bounds, contains, lineCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare, translate } from '../core/geom'
+import { newId, type Cmd, type Path, type Point } from '../core/model'
+import { path2d } from '../core/render'
+import {
+  basePaths, coarse, commit, doc, editPaths, fillColor, marquee, paths, revert, selection, strokeColor, strokeWidth, view, zoomAt,
+} from './state'
 
 export type ToolEvent = { pt: Point; screen: Point; shift: boolean; alt: boolean; ctrl: boolean }
 export type StageTool = {
@@ -9,20 +13,169 @@ export type StageTool = {
   cancel?(): void
 }
 
-let last: Point = { x: 0, y: 0 }
+let start: ToolEvent
+const dragged = (e: ToolEvent) => Math.hypot(e.screen.x - start.screen.x, e.screen.y - start.screen.y) > 3
+const stroke = () => (strokeColor.value ? { color: strokeColor.value, width: strokeWidth.value } : undefined)
 
 const hand: StageTool = {
-  down: (e) => (last = e.screen),
+  down: (e) => (start = e),
   move(e) {
     const v = view.value
-    view.value = { ...v, x: v.x + e.screen.x - last.x, y: v.y + e.screen.y - last.y }
-    last = e.screen
+    view.value = { ...v, x: v.x + e.screen.x - start.screen.x, y: v.y + e.screen.y - start.screen.y }
+    start = e
   },
 }
 
 const zoom: StageTool = { up: (e) => zoomAt(e.alt ? 0.5 : 2, e.screen) }
 
-export const tools: Record<string, StageTool> = { hand, zoom }
+/** Drag-out tools. A filled shape makes two paths, fill and outline, that select separately. */
+function dragTool(make: (a: Point, b: Point) => Cmd[], snap: (a: Point, b: Point) => Point, filled: boolean): StageTool {
+  const preview = (e: ToolEvent) => {
+    const cmds = make(start.pt, e.shift ? snap(start.pt, e.pt) : e.pt)
+    const made: Path[] = []
+    if (filled && fillColor.value) made.push({ id: newId(), cmds, fill: fillColor.value })
+    if (stroke()) made.push({ id: newId(), cmds, stroke: stroke() })
+    editPaths([...basePaths.value, ...made])
+  }
+  return {
+    down: (e) => (start = e),
+    move: preview,
+    up(e) {
+      if (!dragged(e)) return revert()
+      preview(e)
+      commit(doc.value)
+    },
+  }
+}
+
+let pts: Point[] = []
+const pencil: StageTool = {
+  down: (e) => (pts = [e.pt]),
+  move(e) {
+    pts.push(e.pt)
+    if (stroke()) editPaths([...basePaths.value, { id: 'draft', cmds: pts.map((p, i) => [i ? 'L' : 'M', p.x, p.y] as Cmd), stroke: stroke() }])
+  },
+  up() {
+    if (!stroke()) return
+    editPaths([...basePaths.value, { id: newId(), cmds: pencilCmds(pts, 1.5 / view.value.zoom), stroke: stroke() }], true)
+  },
+}
+
+// Hit testing uses the canvas's own point-in-path on a scratch context, in document coordinates.
+const scratch = document.createElement('canvas').getContext('2d')!
+function hit(pt: Point): Path | undefined {
+  const reach = ((coarse ? 14 : 4) * 2) / view.value.zoom
+  for (const p of [...paths.value].reverse()) {
+    const p2 = path2d(p.cmds)
+    if (p.stroke) {
+      scratch.lineWidth = Math.max(p.stroke.width, reach)
+      if (scratch.isPointInStroke(p2, pt.x, pt.y)) return p
+    }
+    if (p.fill && scratch.isPointInPath(p2, pt.x, pt.y, 'evenodd')) return p
+  }
+}
+
+let mode: 'move' | 'marquee' | null = null
+let lastClick = { id: '', t: 0 }
+const moveSelection = (e: ToolEvent) => {
+  const sel = selection.value
+  const dx = e.pt.x - start.pt.x, dy = e.pt.y - start.pt.y
+  editPaths(basePaths.value.map((p) => (sel.has(p.id) ? { ...p, cmds: translate(p.cmds, dx, dy) } : p)))
+}
+
+const arrow: StageTool = {
+  down(e) {
+    start = e
+    const p = hit(e.pt)
+    if (!p) {
+      if (!e.shift) selection.value = new Set()
+      mode = 'marquee'
+      return
+    }
+    const now = performance.now()
+    const double = lastClick.id === p.id && now - lastClick.t < 400
+    lastClick = { id: p.id, t: now }
+    let sel = new Set(selection.value)
+    if (e.shift) sel.has(p.id) ? sel.delete(p.id) : sel.add(p.id)
+    else if (!sel.has(p.id)) sel = new Set([p.id])
+    if (double) {
+      // shortcut: "connected" means the outline/fill drawn with identical geometry; real connectivity arrives with merge drawing (v0.6).
+      const same = JSON.stringify(p.cmds)
+      for (const q of paths.value) if (JSON.stringify(q.cmds) === same) sel.add(q.id)
+    }
+    selection.value = sel
+    mode = sel.has(p.id) ? 'move' : null
+  },
+  move(e) {
+    if (mode === 'marquee') marquee.value = rectFrom(start.pt, e.pt)
+    else if (mode === 'move' && dragged(e)) moveSelection(e)
+  },
+  up(e) {
+    if (mode === 'move' && dragged(e)) {
+      moveSelection(e)
+      commit(doc.value)
+    } else if (mode === 'marquee' && marquee.value) {
+      const box = marquee.value
+      const sel = new Set(e.shift ? selection.value : [])
+      for (const p of paths.value) if (contains(box, bounds(p.cmds))) sel.add(p.id)
+      selection.value = sel
+    }
+    arrow.cancel!()
+  },
+  cancel() {
+    mode = null
+    marquee.value = null
+  },
+}
+
+export const tools: Record<string, StageTool> = {
+  arrow,
+  hand,
+  zoom,
+  pencil,
+  line: dragTool(lineCmds, snapAngle, false),
+  oval: dragTool(ovalCmds, snapSquare, true),
+  rect: dragTool(rectCmds, snapSquare, true),
+}
+
+// Flash marks selected fills and lines with a fine dot texture rather than a bounding box.
+let hatch: CanvasPattern | null = null
+function hatchPattern(ctx: CanvasRenderingContext2D) {
+  if (!hatch) {
+    const c = document.createElement('canvas')
+    c.width = c.height = 4
+    const g = c.getContext('2d')!
+    g.fillStyle = '#fff'
+    g.fillRect(0, 0, 1, 1)
+    g.fillRect(2, 2, 1, 1)
+    g.fillStyle = 'rgba(0,0,0,.3)'
+    g.fillRect(2, 0, 1, 1)
+    g.fillRect(0, 2, 1, 1)
+    hatch = ctx.createPattern(c, 'repeat')!
+  }
+  return hatch
+}
 
 /** Editor decorations drawn over the document, in screen pixels. */
-export function drawOverlay(_ctx: CanvasRenderingContext2D) {}
+export function drawOverlay(ctx: CanvasRenderingContext2D) {
+  const v = view.value
+  const toScreen = new DOMMatrix([v.zoom, 0, 0, v.zoom, v.x, v.y])
+  const sel = selection.value
+  ctx.fillStyle = ctx.strokeStyle = hatchPattern(ctx)
+  for (const p of paths.value) {
+    if (!sel.has(p.id)) continue
+    const sp = new Path2D()
+    sp.addPath(path2d(p.cmds), toScreen)
+    if (p.fill) ctx.fill(sp, 'evenodd')
+    if (p.stroke) {
+      ctx.lineWidth = p.stroke.width * v.zoom + 2
+      ctx.stroke(sp)
+    }
+  }
+  const m = marquee.value
+  if (m) {
+    ctx.strokeStyle = '#000'
+    ctx.lineWidth = 1
+    ctx.strokeRect(Math.round(m.x * v.zoom + v.x) + 0.5, Math.round(m.y * v.zoom + v.y) + 0.5, Math.round(m.w * v.zoom), Math.round(m.h * v.zoom))
+  }
+}

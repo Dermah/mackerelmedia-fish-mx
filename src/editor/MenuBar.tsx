@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals'
+import { actions } from './commands'
 import { menus } from './menus'
 
 const open = signal<number | null>(null)
@@ -21,7 +22,13 @@ export function MenuBar() {
                 if (item === '-') return <div class="menu-sep" />
                 const sub = item.endsWith('>')
                 const [label, key] = (sub ? item.slice(0, -1) : item).split('\t')
-                return (
+                const run = !sub && actions[label]
+                return run ? (
+                  <div class="menu-item" role="menuitem" onClick={() => (run(), (open.value = null))}>
+                    <span>{label}</span>
+                    <span>{key}</span>
+                  </div>
+                ) : (
                   <div class="menu-item disabled" role="menuitem" aria-disabled="true">
                     <span>{label}</span>
                     <span>{sub ? '▸' : key}</span>

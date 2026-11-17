@@ -38,6 +38,8 @@ export const redo = () => step(1)
 // Where edits land. Fixed until the timeline goes live in M2.
 export const loc = signal<Loc>({ scene: 0, layer: 0, frame: 0 })
 export const paths = computed(() => getPaths(doc.value, loc.value))
+/** Paths as last committed: the base that drag previews are rebuilt from. */
+export const basePaths = computed(() => getPaths(committed.value, loc.value))
 /** Replace the current keyframe's paths, as a preview (default) or a committed edit. */
 export function editPaths(next: Path[], final = false) {
   const d = setPaths(committed.value, loc.value, next)
@@ -70,6 +72,24 @@ export function showFrame(zoom?: number) {
 /** After a resize: re-centre, unless the user has panned or zoomed since the last showFrame. */
 export const refit = () => (!fit || fit.view === view.value) && showFrame(fit?.zoom)
 
+// Current colours (null = no colour). Changing one also recolours the selection, as in Flash.
 export const strokeColor = signal<string | null>('#000000')
 export const fillColor = signal<string | null>('#0066cc')
 export const strokeWidth = signal(1)
+export const activeColor = signal<'stroke' | 'fill'>('fill') // which one the swatch panels edit
+
+const editSelected = (fn: (p: Path) => Path) => {
+  const sel = selection.value
+  if (basePaths.value.some((p) => sel.has(p.id))) editPaths(basePaths.value.map((p) => (sel.has(p.id) ? fn(p) : p)), true)
+}
+export function setColor(which: 'stroke' | 'fill', c: string | null) {
+  activeColor.value = which
+  ;(which === 'stroke' ? strokeColor : fillColor).value = c
+  if (!c) return
+  editSelected((p) => (which === 'fill' ? (p.fill ? { ...p, fill: c } : p) : p.stroke ? { ...p, stroke: { ...p.stroke, color: c } } : p))
+}
+export function setStrokeWidth(w: number) {
+  if (!(w > 0)) return
+  strokeWidth.value = Math.min(10, w)
+  editSelected((p) => (p.stroke ? { ...p, stroke: { ...p.stroke, width: strokeWidth.value } } : p))
+}

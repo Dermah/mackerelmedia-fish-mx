@@ -1,72 +1,102 @@
 import type { ComponentChildren } from 'preact'
+import { bounds, union } from '../core/geom'
+import { ColorButton, swatches } from './ColorButton'
 import { Icon } from './icons'
+import { activeColor, doc, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
 
 // Static shells of the docked panels. Each becomes live in the milestone that needs it.
 
+const drawingTools: Record<string, string> = { line: 'Line', oval: 'Oval', rect: 'Rectangle', pencil: 'Pencil' }
+const n = (v: number) => String(Math.round(v * 10) / 10)
+
+// Context-sensitive, like the original: document, drawing tool, or selected shape.
 function Properties() {
+  const sel = paths.value.filter((p) => selection.value.has(p.id))
+  const toolName = drawingTools[tool.value]
+  if (!sel.length && !toolName) {
+    const d = doc.value
+    return (
+      <div class="props">
+        <div class="props-item">
+          <Icon name="doc" />
+          <div><b>Document</b><br />Untitled-1</div>
+        </div>
+        <div class="props-fields">
+          <label>Size:</label>
+          <button class="btn">{d.width} x {d.height} pixels</button>
+          <label>Background:</label>
+          <span class="swatch" style={`background-color:${d.background}`} />
+          <label>Frame Rate:</label>
+          <span><input class="field" value={d.fps} size={3} readOnly /> fps</span>
+          <label>Publish:</label>
+          <button class="btn">Fish Player 6</button>
+        </div>
+      </div>
+    )
+  }
+  const box = sel.length ? sel.map((p) => bounds(p.cmds)).reduce(union) : null
+  const showFill = sel.length ? sel.some((p) => p.fill) : tool.value === 'oval' || tool.value === 'rect'
   return (
     <div class="props">
       <div class="props-item">
-        <Icon name="doc" />
-        <div>
-          <b>Document</b>
-          <br />
-          Untitled-1
-        </div>
+        <Icon name={sel.length ? 'symbol' : 'pencil'} />
+        <div><b>{sel.length ? 'Shape' : toolName}</b><br />{sel.length ? '' : 'Tool'}</div>
       </div>
-      <div class="props-fields">
-        <label>Size:</label>
-        <button class="btn">550 x 400 pixels</button>
-        <label>Background:</label>
-        <span class="swatch" style="background:#fff" />
-        <label>Frame Rate:</label>
-        <span><input class="field" value="12" size={3} readOnly /> fps</span>
-        <label>Publish:</label>
-        <button class="btn">Fish Player 6</button>
+      <div class="props-fields shape">
+        <ColorButton which="stroke" icon="pencil" />
+        <input
+          class="field"
+          type="number"
+          aria-label="Stroke height"
+          title="Stroke height"
+          min="0.25"
+          max="10"
+          step="0.25"
+          value={strokeWidth.value}
+          onChange={(e) => setStrokeWidth(+e.currentTarget.value)}
+        />
+        {showFill ? <ColorButton which="fill" icon="paintBucket" /> : <span />}
+        <span />
+        {box && ['W', 'H', 'X', 'Y'].map((k, i) => (
+          <label>{k}: <input class="field" value={n([box.w, box.h, box.x, box.y][i])} size={6} readOnly /></label>
+        ))}
       </div>
     </div>
   )
 }
 
 function ColorMixer() {
+  const c = (activeColor.value === 'stroke' ? strokeColor : fillColor).value
+  const rgb = c ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : ['', '', '']
   return (
     <div class="mixer">
       <div class="mixer-top">
         <div class="mixer-colors">
-          <div class="color-row"><Icon name="pencil" /><span class="swatch" style="background:#000" /></div>
-          <div class="color-row"><Icon name="paintBucket" /><span class="swatch" style="background:#fff" /></div>
+          <ColorButton which="stroke" icon="pencil" />
+          <ColorButton which="fill" icon="paintBucket" />
         </div>
         <select class="field" disabled><option>Solid</option></select>
         <div class="mixer-rgb">
-          {['R', 'G', 'B', 'Alpha'].map((c) => (
-            <label>{c}: <input class="field" value={c === 'Alpha' ? '100%' : '255'} size={4} readOnly /></label>
+          {['R', 'G', 'B'].map((k, i) => (
+            <label>{k}: <input class="field" value={rgb[i]} size={4} readOnly /></label>
           ))}
+          <label>Alpha: <input class="field" value="100%" size={4} readOnly /></label>
         </div>
       </div>
       <div class="mixer-pick">
         <div class="mixer-hue" />
         <div class="mixer-bright" />
       </div>
-      <input class="field" value="#FFFFFF" size={8} readOnly />
+      <input class="field" value={c?.toUpperCase() ?? ''} size={8} readOnly />
     </div>
   )
 }
 
-// Web-safe 216 laid out in six 6x6 blocks, plus a column of greys and primaries, as in Flash.
-const hex = (n: number) => (n * 0x33).toString(16).padStart(2, '0')
-const side = ['#000', '#333', '#666', '#999', '#ccc', '#fff', '#f00', '#0f0', '#00f', '#ff0', '#0ff', '#f0f']
-const swatches = Array.from({ length: 12 }, (_, row) => [
-  side[row],
-  ...Array.from({ length: 18 }, (_, col) => {
-    const block = Math.floor(col / 6) + 3 * Math.floor(row / 6)
-    return '#' + hex(block) + hex(col % 6) + hex(row % 6)
-  }),
-]).flat()
-
+// Clicking a swatch sets whichever of stroke/fill was used last.
 function Swatches() {
   return (
     <div class="swatches">
-      {swatches.map((c) => <i style={`background:${c}`} />)}
+      {swatches.map((c) => <i style={`background:${c}`} onClick={() => setColor(activeColor.value, c)} />)}
     </div>
   )
 }

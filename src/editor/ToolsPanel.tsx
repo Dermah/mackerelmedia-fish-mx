@@ -1,5 +1,6 @@
 import { Icon, type IconName } from './icons'
-import { mods, tool } from './state'
+import { ColorButton } from './ColorButton'
+import { activeColor, fillColor, mods, setColor, strokeColor, tool } from './state'
 
 type Tool = [id: IconName, name: string, key: string]
 
@@ -44,11 +45,19 @@ const ToolButton = ({ t: [id, name, key] }: { t: Tool }) => (
   </button>
 )
 
-const Flat = ({ icon, label }: { icon: IconName; label: string }) => (
-  <button class="tool" title={label} aria-label={label}>
+const Flat = ({ icon, label, run }: { icon: IconName; label: string; run?: () => void }) => (
+  <button class="tool" title={label} aria-label={label} onClick={run}>
     <Icon name={icon} />
   </button>
 )
+
+const blackAndWhite = () => (setColor('stroke', '#000000'), setColor('fill', '#ffffff'))
+const noColor = () => setColor(activeColor.value, null)
+const swapColors = () => {
+  const [s, f] = [strokeColor.value, fillColor.value]
+  setColor('stroke', f)
+  setColor('fill', s)
+}
 
 const Mod = ({ k }: { k: 'shift' | 'alt' | 'ctrl' }) => (
   <button
@@ -69,18 +78,12 @@ export function ToolsPanel() {
       <div class="tool-grid">{viewTools.map((t) => <ToolButton t={t} />)}</div>
       <div class="tools-title">Colors</div>
       <div class="tool-colors">
-        <button class="color-row" title="Stroke Color" aria-label="Stroke Color">
-          <Icon name="pencil" />
-          <span class="swatch" style="background:#000" />
-        </button>
-        <button class="color-row" title="Fill Color" aria-label="Fill Color">
-          <Icon name="paintBucket" />
-          <span class="swatch" style="background:#fff" />
-        </button>
+        <ColorButton which="stroke" icon="pencil" />
+        <ColorButton which="fill" icon="paintBucket" />
         <div class="tool-grid three">
-          <Flat icon="defaultColors" label="Black and White" />
-          <Flat icon="noColor" label="No Color" />
-          <Flat icon="swap" label="Swap Colors" />
+          <Flat icon="defaultColors" label="Black and White" run={blackAndWhite} />
+          <Flat icon="noColor" label="No Color" run={noColor} />
+          <Flat icon="swap" label="Swap Colors" run={swapColors} />
         </div>
       </div>
       <div class="tools-title">Options</div>

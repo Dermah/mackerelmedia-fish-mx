@@ -520,6 +520,38 @@ select.field {
   box-shadow: var(--thin-sunken);
 }
 
+.swatch.none {
+  background: linear-gradient(to top right, #fff calc(50% - 1px), #f00 0, #f00 calc(50% + 1px), #fff 0);
+}
+.color-popup {
+  position: fixed;
+  z-index: 200;
+  padding: 4px;
+  background: var(--face);
+  box-shadow: var(--raised), 2px 2px 3px rgba(0, 0, 0, 0.4);
+}
+.color-popup-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+}
+.color-popup-top .field {
+  min-width: 56px;
+}
+.color-popup .swatches {
+  width: calc(19 * var(--cell) + 20px);
+  box-sizing: border-box;
+}
+:root {
+  --cell: 11px;
+}
+@media (pointer: coarse) {
+  :root {
+    --cell: 15px;
+  }
+}
+
 /* Property inspector */
 .props {
   display: flex;
@@ -547,6 +579,17 @@ select.field {
 }
 .props-fields label {
   text-align: right;
+}
+.props-fields.shape {
+  grid-template-columns: 56px 56px 56px auto;
+}
+.props-fields.shape label {
+  grid-column: span 2;
+  white-space: nowrap;
+}
+.props-fields input[type='number'] {
+  width: 48px;
+  box-sizing: border-box;
 }
 
 /* Colour panels */
@@ -706,7 +749,7 @@ select.field {
   flex-direction: column;
   gap: 8px;
 }
-.phone .props-fields {
+.phone .props-fields:not(.shape) {
   grid-template-columns: auto auto;
 }
 .phone .swatches {
