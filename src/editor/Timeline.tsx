@@ -1,3 +1,4 @@
+import { askLayer } from './Dialog'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { hasArt } from '../core/items'
 import type { Doc, Layer } from '../core/model'
@@ -23,7 +24,7 @@ const toggleAll = (key: Flag) => {
 }
 
 const frameMenu = ['Create Motion Tween', '-', 'Cut Frames', 'Copy Frames', 'Paste Frames', 'Clear Frames', 'Select All Frames', '-', 'Insert Frame', 'Remove Frames', '-', 'Insert Keyframe', 'Insert Blank Keyframe', 'Clear Keyframe']
-const layerMenu = ['Insert Layer', 'Delete Layer']
+const layerMenu = ['Insert Layer', 'Delete Layer', '-', 'Layer...']
 
 const Btn = ({ icon, label, run, active, onClick }: { icon: IconName; label: string; run?: () => void; active?: boolean; onClick?: (e: MouseEvent) => void }) => (
   <button class={'tl-btn' + (active ? ' active' : '')} title={label} aria-label={label} aria-pressed={active} disabled={!run && !onClick} onClick={onClick ?? run}>
@@ -159,7 +160,7 @@ export function Timeline() {
                 onDblClick={() => setRenaming(i)}
                 onContextMenu={(e) => (setLoc({ layer: i }), showContext(e, layerMenu))}
               >
-                <Icon name="layer" />
+                <span onDblClick={(e) => (e.stopPropagation(), askLayer(i))}><Icon name="layer" /></span>
                 {renaming === i ? (
                   <input
                     class="field tl-name"

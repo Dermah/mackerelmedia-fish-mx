@@ -4,7 +4,7 @@ import { ContextMenu, MenuBar, showContext } from './MenuBar'
 import { Panel } from './Panel'
 import { bottomPanels, sidePanels, type PanelDef } from './panels'
 import { Stage } from './Stage'
-import { DocumentDialog, SymbolDialog } from './Dialog'
+import { DocumentDialog, LayerDialog, SymbolDialog } from './Dialog'
 import { TestMovie } from './TestMovie'
 import { doc, drawer, editSymbol, exitEdit, hidePanels, isPhone, loc, parents, showFrame, showTimeline, view } from './state'
 import { Timeline } from './Timeline'
@@ -126,6 +126,7 @@ export function App() {
       <ContextMenu />
       <SymbolDialog />
       <DocumentDialog />
+      <LayerDialog />
       <TestMovie />
     </div>
   )

@@ -1,6 +1,8 @@
 import { signal } from '@preact/signals'
 import type { SymbolKind } from '../core/model'
-import { commit, committed, showFrame } from './state'
+import { commit, committed, loc, showFrame } from './state'
+import { updateLayer } from '../core/timeline'
+import { timelineOf } from '../core/model'
 
 type Ask = { title: string; name: string; done: (name: string, kind: SymbolKind) => void }
 const asking = signal<Ask | null>(null)
@@ -89,6 +91,54 @@ export function DocumentDialog() {
           <input id="doc-bg" name="background" type="color" value={d.background} />
           <label for="doc-fps">Frame Rate:</label>
           <span><input id="doc-fps" class="field" name="fps" type="number" min="0.01" max="120" step="any" size={5} value={d.fps} /> fps</span>
+          <div class="dialog-buttons">
+            <button class="btn" type="submit">OK</button>
+            <button class="btn" type="button" onClick={close}>Cancel</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+const layerOpen = signal<number | null>(null)
+/** Modify > Layer (or double-click a layer's icon): name, show, lock, outline colour. */
+export const askLayer = (index = loc.value.layer) => (layerOpen.value = index)
+
+export function LayerDialog() {
+  const i = layerOpen.value
+  const l = i === null ? null : timelineOf(committed.value, loc.value)?.layers[i]
+  if (i === null || !l) return null
+  const close = () => (layerOpen.value = null)
+  const submit = (e: Event) => {
+    e.preventDefault()
+    const data = new FormData(e.currentTarget as HTMLFormElement)
+    const name = String(data.get('name')).trim() || l.name
+    close()
+    commit(updateLayer(committed.value, loc.value, i, (x) => ({
+      ...x, name, visible: data.has('visible'), locked: data.has('locked'), outline: data.has('outline'), color: String(data.get('color')),
+    })))
+  }
+  return (
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Layer Properties" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && close())}>
+      <form class="dialog" onSubmit={submit}>
+        <div class="titlebar">
+          <span>Layer Properties</span>
+          <span class="spacer" />
+          <i class="wbtn" role="button" aria-label="Close" onClick={close}>×</i>
+        </div>
+        <div class="dialog-body">
+          <label for="layer-name">Name:</label>
+          <span>
+            <input id="layer-name" class="field" name="name" value={l.name} ref={(el) => el?.select()} />{' '}
+            <label><input type="checkbox" name="visible" checked={l.visible} /> Show</label>{' '}
+            <label><input type="checkbox" name="locked" checked={l.locked} /> Lock</label>
+          </span>
+          <label for="layer-color">Outline Color:</label>
+          <span>
+            <input id="layer-color" name="color" type="color" value={l.color ?? '#4f80ff'} />{' '}
+            <label><input type="checkbox" name="outline" checked={l.outline} /> View layer as outlines</label>
+          </span>
           <div class="dialog-buttons">
             <button class="btn" type="submit">OK</button>
             <button class="btn" type="button" onClick={close}>Cancel</button>
