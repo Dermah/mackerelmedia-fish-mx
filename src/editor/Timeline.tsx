@@ -8,7 +8,7 @@ import { Icon, type IconName } from './icons'
 import { showContext } from './MenuBar'
 import { Panel } from './Panel'
 import { actions } from './commands'
-import { commit, committed, doc, frameFocus, frameSel, onionRange, layers, loc, onion, setLoc, stop, totalFrames } from './state'
+import { commit, committed, doc, frameFocus, frameSel, mods, onionRange, layers, loc, onion, setLoc, stop, totalFrames } from './state'
 
 const cssPx = (el: Element, name: string) => parseFloat(getComputedStyle(el).getPropertyValue(name))
 const edit = (fn: (d: Doc) => Doc) => commit(fn(committed.value))
@@ -137,7 +137,7 @@ export function Timeline() {
       if (!by.layer && !by.frame) return
       stop()
       // a single ordinary frame is copied, as Flash did; a block moves, or with Alt is copied
-      const alt = (ev as PointerEvent).altKey
+      const alt = (ev as PointerEvent).altKey || mods.value.alt
       edit((d) =>
         !block ? moveFrame(d, loc.value, cur, frame, cur + by.layer, frame + by.frame)
         : alt ? pasteFrames(d, loc.value, block.l0 + by.layer, block.f0 + by.frame, copyFrames(d, loc.value, block))
@@ -229,7 +229,7 @@ export function Timeline() {
                 <div
                   class={'tl-row' + (isFolder(l) ? ' folder' : '')}
                   onPointerDown={(e) => rowDown(e, i)}
-                  onClick={(e) => (mouseDown ? (mouseDown = false) : pick(e, i))}
+                  onClick={(e) => (mouseDown ? (mouseDown = false) : e.shiftKey || mods.value.shift ? (frameSel.value = span({ layer: cur, frame }, { layer: i, frame: frameAt(e) })) : pick(e, i))}
                   onContextMenu={(e) => (inRange(i, frameAt(e)) || pick(e, i), showContext(e, frameMenu))}
                 >
                   {l.keyframes.map((k) => (
