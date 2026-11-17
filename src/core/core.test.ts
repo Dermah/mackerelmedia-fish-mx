@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { bounds, contains, ovalCmds, pencilCmds, rectCmds, simplify, snapAngle, snapSquare, translate } from './geom'
-import { emptyDoc, getPaths, keyframeAt, setPaths, type Loc } from './model'
+import { emptyDoc, getPaths, keyframeAt, parseDoc, setPaths, type Loc } from './model'
 
 const loc: Loc = { scene: 0, layer: 0, frame: 0 }
 
@@ -58,4 +58,16 @@ test('shift constraints', () => {
   const p = snapAngle({ x: 0, y: 0 }, { x: 10, y: 1 })
   expect(p.y).toBeCloseTo(0)
   expect(snapSquare({ x: 0, y: 0 }, { x: 10, y: -4 })).toEqual({ x: 10, y: -10 })
+})
+
+test('parseDoc round-trips a saved document and rejects damaged ones', () => {
+  const d = setPaths(emptyDoc(), loc, [{ id: 'p', cmds: ovalCmds({ x: 0, y: 0 }, { x: 9, y: 9 }), fill: '#f00', stroke: { color: '#000', width: 1 } }])
+  expect(parseDoc(JSON.stringify(d))).toEqual(d)
+  expect(() => parseDoc('nope')).toThrow(/not JSON/)
+  expect(() => parseDoc('null')).toThrow(/version/)
+  expect(() => parseDoc(JSON.stringify({ ...d, version: 2 }))).toThrow(/version/)
+  expect(() => parseDoc(JSON.stringify({ ...d, width: 'wide' }))).toThrow(/size/)
+  expect(() => parseDoc(JSON.stringify({ ...d, background: 'red;x:y' }))).toThrow(/background/)
+  expect(() => parseDoc(JSON.stringify(d).replace('["Z"]', '["Z",1]'))).toThrow(/command/)
+  expect(() => parseDoc(JSON.stringify(d).replace('"M",', '"X",'))).toThrow(/command/)
 })

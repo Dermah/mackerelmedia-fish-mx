@@ -89,3 +89,43 @@ export function setPaths(doc: Doc, loc: Loc, paths: Path[]): Doc {
   const scenes = doc.scenes.map((s) => (s === scene ? { ...scene, timeline: { layers } } : s))
   return { ...doc, scenes }
 }
+
+const arity: Record<string, number> = { M: 3, L: 3, Q: 5, C: 7, Z: 1 }
+
+/** Parses and validates a .fish file. Throws an Error describing the first problem found. */
+export function parseDoc(text: string): Doc {
+  const bad = (why: string): never => {
+    throw new Error('Not a valid Fish MX document (' + why + ').')
+  }
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v)
+  const list = (v: unknown, why: string): any[] => (Array.isArray(v) ? v : bad(why))
+  let d: any
+  try {
+    d = JSON.parse(text)
+  } catch {
+    bad('not JSON')
+  }
+  if (d?.version !== 1) bad('unsupported version')
+  if (!(d.width > 0) || !(d.height > 0) || !(d.fps > 0) || !num(d.width + d.height + d.fps)) bad('bad document size or frame rate')
+  if (typeof d.background !== 'string' || !/^#[0-9a-f]{6}$/i.test(d.background)) bad('bad background colour')
+  if (!list(d.scenes, 'no scenes').length) bad('no scenes')
+  for (const s of d.scenes) {
+    if (!list(s?.timeline?.layers, 'scene without layers').length) bad('scene without layers')
+    for (const l of s.timeline.layers) {
+      for (const k of list(l?.keyframes, 'layer without keyframes')) {
+        if (!num(k?.index) || !(k.duration >= 1)) bad('bad keyframe')
+        for (const item of list(k.items, 'bad keyframe')) {
+          if (item?.type !== 'shape') bad('unknown item type')
+          for (const p of list(item.paths, 'bad shape')) {
+            if (typeof p?.id !== 'string') bad('bad path')
+            for (const c of list(p.cmds, 'bad path'))
+              if (!Array.isArray(c) || arity[c[0]] !== c.length || !c.slice(1).every(num)) bad('bad path command')
+            if (p.fill !== undefined && typeof p.fill !== 'string') bad('bad fill')
+            if (p.stroke !== undefined && (typeof p.stroke?.color !== 'string' || !(p.stroke.width > 0))) bad('bad stroke')
+          }
+        }
+      }
+    }
+  }
+  return d
+}

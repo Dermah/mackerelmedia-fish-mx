@@ -1,5 +1,5 @@
-import { computed, signal } from '@preact/signals'
-import { emptyDoc, getPaths, setPaths, type Doc, type Loc, type Path, type Point, type Rect } from '../core/model'
+import { computed, effect, signal } from '@preact/signals'
+import { emptyDoc, getPaths, parseDoc, setPaths, type Doc, type Loc, type Path, type Point, type Rect } from '../core/model'
 
 export const tool = signal('arrow')
 // On-screen modifier keys for touch devices; tools read these alongside real key state.
@@ -12,7 +12,18 @@ export const coarse = matchMedia('(pointer: coarse)').matches
 
 // Document and undo. `doc` may hold an uncommitted preview while a drag is in progress;
 // history only ever holds committed documents.
-const history = signal<Doc[]>([emptyDoc()])
+// shortcut: autosave is one localStorage entry (about 5 MB); move to IndexedDB when bitmaps arrive.
+const AUTOSAVE = 'fishmx.autosave'
+function restore(): Doc {
+  try {
+    const saved = localStorage.getItem(AUTOSAVE)
+    if (saved) return parseDoc(saved)
+  } catch {
+    // unreadable or blocked storage: start fresh rather than fail to load
+  }
+  return emptyDoc()
+}
+const history = signal<Doc[]>([restore()])
 const at = signal(0)
 export const committed = computed(() => history.value[at.value])
 export const doc = signal<Doc>(history.value[0])
@@ -23,6 +34,21 @@ export function commit(next: Doc) {
     at.value++
   }
   doc.value = next
+}
+effect(() => {
+  try {
+    localStorage.setItem(AUTOSAVE, JSON.stringify(committed.value))
+  } catch {
+    // storage full or blocked: the document still lives in memory and can be saved to a file
+  }
+})
+/** Replace the whole document (New, Open). Clears undo history. */
+export function loadDoc(d: Doc) {
+  history.value = [d]
+  at.value = 0
+  doc.value = d
+  selection.value = new Set()
+  showFrame()
 }
 export const revert = () => (doc.value = committed.value)
 function step(d: number) {
