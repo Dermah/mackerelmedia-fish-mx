@@ -191,6 +191,8 @@ export const menus = [
     Save Panel Layout...
     Close All Panels
     -
+    Theme>
+    -
     Cascade
     Tile`),
   m('Help', `
@@ -218,5 +220,6 @@ export const submenus: Record<string, string[]> = {
   Tracking: ['Increase\tCtrl+Alt+Right', 'Decrease\tCtrl+Alt+Left', 'Reset\tCtrl+Alt+Up'],
   Style: ['Plain\tCtrl+Shift+P', 'Bold\tCtrl+Shift+B', 'Italic\tCtrl+Shift+I'],
   Frames: ['Reverse', 'Synchronize Symbols', 'Convert to Keyframes\tF6', 'Convert to Blank Keyframes\tF7'],
+  Theme: ['Windows Classic', 'Mac OS X'],
   Magnification: ['25%', '50%', '100%\tCtrl+1', '200%', '400%', '800%', '-', 'Show Frame\tCtrl+2', 'Show All\tCtrl+3'],
 }

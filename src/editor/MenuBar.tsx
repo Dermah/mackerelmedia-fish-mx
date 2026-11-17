@@ -1,6 +1,10 @@
 import { signal } from '@preact/signals'
 import { actions, checks, dynamicSubs, menuRuns } from './commands'
 import { menus, submenus } from './menus'
+import { macTheme } from './state'
+
+// Mac menus show modifier symbols (Cmd does whatever Ctrl does)
+const keyLabel = (k?: string) => (k && macTheme.value ? k.replace(/Ctrl\+/g, '⌘').replace(/Alt\+/g, '⌥').replace(/Shift\+/g, '⇧') : k)
 
 const open = signal<number | null>(null)
 export type Runs = Record<string, () => void>
@@ -38,12 +42,12 @@ function MenuItems({ items, runs, menu }: { items: readonly string[]; runs?: Run
         return run ? (
           <div class="menu-item" role="menuitem" onClick={() => (run(), closeAll())}>
             <span>{checks[label]?.() && <b class="menu-check">✓</b>}{label}</span>
-            <span>{key}</span>
+            <span>{keyLabel(key)}</span>
           </div>
         ) : (
           <div class="menu-item disabled" role="menuitem" aria-disabled="true">
             <span>{label}</span>
-            <span>{sub ? '▸' : key}</span>
+            <span>{sub ? '▸' : keyLabel(key)}</span>
           </div>
         )
       })}

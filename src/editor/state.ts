@@ -351,3 +351,22 @@ effect(() => {
   const top = list.filter((p) => ids.has(p.id))
   if (top.length) commit(setPaths(committed.value, at, mergeAdd(list.filter((p) => !ids.has(p.id)), top)))
 })
+
+/** Window > Theme: Windows classic or Mac OS X. Starts as Mac on Apple devices; the choice is remembered. */
+const THEME = 'fishmx.theme'
+const storedTheme = (() => {
+  try {
+    return localStorage.getItem(THEME)
+  } catch {
+    return null
+  }
+})()
+export const macTheme = signal(storedTheme ? storedTheme === 'mac' : /Mac|iPhone|iPad/.test(navigator.userAgent))
+effect(() => {
+  document.documentElement.classList.toggle('mac', macTheme.value)
+  try {
+    localStorage.setItem(THEME, macTheme.value ? 'mac' : 'windows')
+  } catch {
+    // not remembered; fine
+  }
+})

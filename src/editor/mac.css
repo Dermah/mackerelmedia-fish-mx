@@ -1,0 +1,130 @@
+/* Mac OS X (Aqua, 2002) look, switched on by the `mac` class on <html> (Window > Theme). It restyles
+   the Windows-classic chrome in chrome.css; layout stays the same. Drawn for this project. */
+html.mac {
+  --face: #ececec;
+  --hi: #fff;
+  --shadow: #a5a5a5;
+  --dark: #6f6f6f;
+  --select: #3875d7;
+  --stripes: repeating-linear-gradient(#efefef 0 2px, #f8f8f8 2px 4px);
+  --gel: linear-gradient(#fdfdfd, #e3e3e3 48%, #d2d2d2 52%, #f0f0f0);
+  --blue: linear-gradient(#a6cff8, #5a9ef0 48%, #3b82e4 52%, #8cc2fb);
+  --raised: inset 0 0 0 1px #a8a8a8;
+  --sunken: inset 0 0 0 1px #8e8e8e, inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  --thin-raised: inset 0 0 0 1px #c4c4c4;
+  --thin-sunken: inset 0 0 0 1px #9c9c9c, inset 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.mac body {
+  font-family: 'Lucida Grande', 'Helvetica Neue', Helvetica, 'DejaVu Sans', sans-serif;
+  background: var(--stripes);
+}
+.mac .app,
+.mac .tools,
+.mac .panel,
+.mac .dialog,
+.mac .menubar + .main {
+  background: var(--stripes);
+}
+
+/* window title bar: centred title, traffic-light buttons on the left */
+.mac .titlebar {
+  position: relative;
+  justify-content: center;
+  padding: 3px 3px 4px;
+  background: linear-gradient(#f0f0f0, #c9c9c9);
+  border-bottom: 1px solid #8e8e8e;
+  color: #222;
+  font-weight: normal;
+}
+.mac .titlebar .spacer {
+  display: none;
+}
+.mac .titlebar > .wbtn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 -2px 3px rgba(255, 255, 255, 0.5), inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+  color: transparent;
+}
+/* close (red) is the only button on dialogs; the main window's _ and [] become minimise (yellow) and zoom (green) */
+.mac .titlebar > .wbtn {
+  left: 7px;
+  background: radial-gradient(circle at 50% 30%, #ffb2a8, #e0362b 60%);
+}
+.mac .app > .titlebar > .wbtn:nth-of-type(1) {
+  left: 25px;
+  background: radial-gradient(circle at 50% 30%, #ffe7a6, #e4a116 60%);
+}
+.mac .app > .titlebar > .wbtn:nth-of-type(2) {
+  left: 43px;
+  background: radial-gradient(circle at 50% 30%, #c8f5b0, #3ea72c 60%);
+}
+
+/* menu bar and menus */
+.mac .menubar {
+  background: linear-gradient(#fdfdfd, #e9e9e9);
+  border-bottom: 1px solid #9a9a9a;
+  box-shadow: none;
+}
+.mac .menu-title.open,
+.mac .menu-item:not(.disabled):hover {
+  background: var(--blue);
+  color: #fff;
+}
+.mac .menu {
+  background: rgba(250, 250, 250, 0.97);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15), 0 6px 14px rgba(0, 0, 0, 0.35);
+  border-radius: 0 0 6px 6px;
+  padding: 4px 0;
+}
+.mac .menu-item.disabled {
+  color: #a8a8a8;
+  text-shadow: none;
+}
+
+/* panels */
+.mac .panel-title {
+  background: linear-gradient(#f6f6f6, #d4d4d4);
+  border-bottom: 1px solid #a5a5a5;
+  font-weight: normal;
+}
+
+/* controls: gel buttons, plain fields */
+.mac .btn {
+  background: var(--gel);
+  box-shadow: inset 0 0 0 1px #8c8c8c, 0 1px 1px rgba(0, 0, 0, 0.15);
+  border-radius: 11px;
+  padding: 3px 14px;
+}
+.mac .btn:active,
+.mac .btn.pressed,
+.mac .dialog-buttons .btn[type='submit'] {
+  background: var(--blue);
+  box-shadow: inset 0 0 0 1px #3b6fb6, 0 1px 1px rgba(0, 0, 0, 0.2);
+}
+.mac .field {
+  box-shadow: inset 0 0 0 1px #9a9a9a, inset 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.mac .tool.active,
+.mac .tool:active,
+.mac .tl-btn:active {
+  background: rgba(0, 0, 0, 0.14);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+}
+.mac .tool:hover,
+.mac .tl-btn:hover {
+  border-radius: 4px;
+}
+.mac .dialog {
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3), 0 10px 26px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  padding: 0;
+}
+.mac .tl-layer.selected {
+  background: var(--select);
+}

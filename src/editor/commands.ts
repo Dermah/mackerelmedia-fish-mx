@@ -17,7 +17,7 @@ import { askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './D
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool, items, enterEdit, snapOn, textStyle, floatPaths,
-  lasso, goScene, playAllScenes,
+  lasso, goScene, playAllScenes, macTheme,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -486,6 +486,8 @@ export const actions: Record<string, () => void> = {
   'Step Backward': stepBy(-1),
   'Loop Playback': () => (loopPlayback.value = !loopPlayback.value),
   'Play All Scenes': () => (playAllScenes.value = !playAllScenes.value),
+  'Windows Classic': () => (macTheme.value = false),
+  'Mac OS X': () => (macTheme.value = true),
   'Test Scene': () => (stop(), (testing.value = { ...committed.value, scenes: [committed.value.scenes[loc.value.scene]] })),
   'Remove Scene': () => committed.value.scenes.length > 1 && sceneEdit(removeScene, (i) => Math.max(0, i - 1))(),
   'Scene...': openPanel('scene'),
@@ -505,6 +507,8 @@ export const actions: Record<string, () => void> = {
 export const checks: Record<string, () => boolean> = {
   'Loop Playback': () => loopPlayback.value,
   'Play All Scenes': () => playAllScenes.value,
+  'Windows Classic': () => !macTheme.value,
+  'Mac OS X': () => macTheme.value,
   Outlines: () => viewOutlines.value,
   'Hide Edges': () => hideEdges.value,
   'Snap to Objects': () => snapOn.value,
