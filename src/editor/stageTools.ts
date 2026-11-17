@@ -1,7 +1,7 @@
 import { effect } from '@preact/signals'
 import { anchorPoints, bendSegment, bounds, brushCmds, contains, lineCmds, moveVertex, nearestCmd, rectCmds as boxCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
 import { itemBounds, selectionBounds, transformSelection } from '../core/items'
-import { apply, invert, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
+import { apply, identity, invert, multiply, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
 import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect, type Text } from '../core/model'
 import { textSize } from '../core/text'
 import { fillFor, isGradient, type Gradient } from '../core/fill'
@@ -482,64 +482,100 @@ const arrow: StageTool = {
   },
 }
 
-// Free Transform. The box is the selection's bounding box; where the drag starts decides what it does:
-// a handle scales, the box edge skews, inside moves, just outside a corner rotates.
+// Free Transform. The box is a rectangle `r` carried by a matrix `F`, so it turns and slants with the
+// selection as in Flash: a single group, instance or text takes F from its own matrix; anything else
+// starts upright and keeps what it has been given while the same selection stays under Free Transform.
+// Where the drag starts decides what it does: a handle scales, the box edge skews, inside moves,
+// just outside a corner rotates.
 const handleSize = () => (coarse ? 22 : 8) / pxScale()
-// Touch has no hover to reveal the rotate zone, so phones get a visible knob above the top-centre handle.
-const knobAt = (box: Rect) => (coarse ? { x: box.x + box.w / 2, y: box.y - 44 / pxScale() } : null)
 const handles = [0, 0.5, 1].flatMap((hy) => [0, 0.5, 1].filter((hx) => hx !== 0.5 || hy !== 0.5).map((hx) => ({ hx, hy })))
-const selBox = () => selectionBounds(doc.value, baseItems.value, selection.value)
+type Frame = { r: Rect; F: Matrix }
+let kept: (Frame & { sel: Set<string>; doc: object }) | null = null
+function frameOf(list: Item[] = baseItems.value): Frame | null {
+  const sel = selection.value
+  const only = sel.size === 1 && list.find((i) => i.type !== 'shape' && sel.has(i.id))
+  if (only && 'matrix' in only) {
+    const r = itemBounds(doc.value, { ...only, matrix: identity } as Item)
+    // a collapsed matrix can't be inverted to find the handles: fall back to the upright box
+    if (r && Math.abs(only.matrix[0] * only.matrix[3] - only.matrix[1] * only.matrix[2]) > 1e-6) return { r, F: only.matrix }
+  }
+  if (kept && kept.sel === sel && kept.doc === committed.value) return kept
+  const r = selectionBounds(doc.value, list, sel)
+  return r && { r, F: identity }
+}
+const at = (f: Frame, hx: number, hy: number) => apply(f.F, { x: f.r.x + hx * f.r.w, y: f.r.y + hy * f.r.h })
+// Touch has no hover to reveal the rotate zone, so phones get a visible knob above the top-centre handle.
+function knobAt(f: Frame): Point | null {
+  if (!coarse) return null
+  const top = at(f, 0.5, 0), mid = at(f, 0.5, 0.5)
+  const d = Math.hypot(top.x - mid.x, top.y - mid.y) || 1
+  const len = 44 / pxScale()
+  return { x: top.x + ((top.x - mid.x) / d) * len, y: top.y + ((top.y - mid.y) / d) * len }
+}
+/** A resize cursor along the on-screen direction of the local vector (x, y). */
+function dirCursor(F: Matrix, x: number, y: number) {
+  const a = ((Math.atan2(F[1] * x + F[3] * y, F[0] * x + F[2] * y) * 180) / Math.PI + 360) % 180
+  return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][Math.round(a / 45) % 4]
+}
 let transform: ((e: ToolEvent) => Matrix) | null = null
+let live: Matrix = identity // the drag's matrix so far, so the box can follow it
 type Grab = { cursor: string; make: (e: ToolEvent) => Matrix }
 // Circular-arrow cursor shown where a drag would rotate.
 const rotateCursor = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><path d="M15 5A7 7 0 1 0 17 11" fill="none" stroke="#fff" stroke-width="4"/><path d="M15 5A7 7 0 1 0 17 11" fill="none" stroke="#000" stroke-width="1.5"/><path d="M11 2h6v6z" stroke="#fff"/></svg>')}") 10 10, alias`
 
-/** What a drag starting at `s` would do to the selection box, or null if it misses the box. */
-function transformFor(box: Rect, s: Point): Grab | null {
+/** What a drag starting at `s` would do to the box, or null if it misses it. */
+function transformFor(f: Frame, s: Point): Grab | null {
+  const { r: box, F } = f
+  const inv = invert(F)
+  const local = (p: Point) => apply(inv, p)
+  const pt = local(s)
+  // handle reach in local units, per axis, so a stretched box keeps finger-sized handles
   const hs = handleSize()
-  const pt = s
-  const c = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
+  const hx_ = hs / (Math.hypot(F[0], F[1]) || 1), hy_ = hs / (Math.hypot(F[2], F[3]) || 1)
+  // scale and skew are worked out in the box's own frame, then carried back out to the stage
+  const out = (L: Matrix) => multiply(F, multiply(L, inv))
+  const c = at(f, 0.5, 0.5)
   const rotate: Grab = { cursor: rotateCursor, make: (e) => {
     const turn = Math.atan2(e.pt.y - c.y, e.pt.x - c.x) - Math.atan2(s.y - c.y, s.x - c.x)
     return rotateAbout(e.shift ? Math.round(turn / (Math.PI / 4)) * (Math.PI / 4) : turn, c) // shift: 45 degree steps
   } }
-  const knob = knobAt(box)
-  if (knob && Math.hypot(pt.x - knob.x, pt.y - knob.y) < hs) return rotate
+  const knob = knobAt(f)
+  if (knob && Math.hypot(s.x - knob.x, s.y - knob.y) < hs) return rotate
   const ratio = (now: number, from: number, anchor: number) => (Math.abs(from - anchor) < 1e-6 ? 1 : (now - anchor) / (from - anchor))
   for (const { hx, hy } of handles) {
-    if (Math.abs(pt.x - (box.x + hx * box.w)) > hs || Math.abs(pt.y - (box.y + hy * box.h)) > hs) continue
+    if (Math.abs(pt.x - (box.x + hx * box.w)) > hx_ || Math.abs(pt.y - (box.y + hy * box.h)) > hy_) continue
     const anchor = { x: box.x + (1 - hx) * box.w, y: box.y + (1 - hy) * box.h }
-    const cursor = hx === 0.5 ? 'ns-resize' : hy === 0.5 ? 'ew-resize' : hx === hy ? 'nwse-resize' : 'nesw-resize'
-    return { cursor, make: (e) => {
-      let sx = hx === 0.5 ? 1 : ratio(e.pt.x, s.x, anchor.x)
-      let sy = hy === 0.5 ? 1 : ratio(e.pt.y, s.y, anchor.y)
+    return { cursor: dirCursor(F, (hx - 0.5) * box.w, (hy - 0.5) * box.h), make: (e) => {
+      const p = local(e.pt)
+      let sx = hx === 0.5 ? 1 : ratio(p.x, pt.x, anchor.x)
+      let sy = hy === 0.5 ? 1 : ratio(p.y, pt.y, anchor.y)
       if (e.shift && hx !== 0.5 && hy !== 0.5) {
         const k = Math.max(Math.abs(sx), Math.abs(sy)) // shift on a corner keeps proportions
         sx = k * Math.sign(sx || 1)
         sy = k * Math.sign(sy || 1)
       }
-      return scaleAbout(sx, sy, anchor)
+      return out(scaleAbout(sx, sy, anchor))
     } }
   }
-  const inside = pt.x >= box.x - hs && pt.x <= box.x + box.w + hs && pt.y >= box.y - hs && pt.y <= box.y + box.h + hs
+  const inside = pt.x >= box.x - hx_ && pt.x <= box.x + box.w + hx_ && pt.y >= box.y - hy_ && pt.y <= box.y + box.h + hy_
   if (inside) {
     const edges = [
-      { d: Math.abs(pt.y - box.y), cursor: 'ew-resize', make: (e: ToolEvent) => skewAbout((e.pt.x - s.x) / (s.y - (box.y + box.h) || 1), 0, { x: 0, y: box.y + box.h }) },
-      { d: Math.abs(pt.y - box.y - box.h), cursor: 'ew-resize', make: (e: ToolEvent) => skewAbout((e.pt.x - s.x) / (s.y - box.y || 1), 0, { x: 0, y: box.y }) },
-      { d: Math.abs(pt.x - box.x), cursor: 'ns-resize', make: (e: ToolEvent) => skewAbout(0, (e.pt.y - s.y) / (s.x - (box.x + box.w) || 1), { x: box.x + box.w, y: 0 }) },
-      { d: Math.abs(pt.x - box.x - box.w), cursor: 'ns-resize', make: (e: ToolEvent) => skewAbout(0, (e.pt.y - s.y) / (s.x - box.x || 1), { x: box.x, y: 0 }) },
+      { d: Math.abs(pt.y - box.y) / hy_, cursor: dirCursor(F, 1, 0), make: (e: ToolEvent) => out(skewAbout((local(e.pt).x - pt.x) / (pt.y - (box.y + box.h) || 1), 0, { x: 0, y: box.y + box.h })) },
+      { d: Math.abs(pt.y - box.y - box.h) / hy_, cursor: dirCursor(F, 1, 0), make: (e: ToolEvent) => out(skewAbout((local(e.pt).x - pt.x) / (pt.y - box.y || 1), 0, { x: 0, y: box.y })) },
+      { d: Math.abs(pt.x - box.x) / hx_, cursor: dirCursor(F, 0, 1), make: (e: ToolEvent) => out(skewAbout(0, (local(e.pt).y - pt.y) / (pt.x - (box.x + box.w) || 1), { x: box.x + box.w, y: 0 })) },
+      { d: Math.abs(pt.x - box.x - box.w) / hx_, cursor: dirCursor(F, 0, 1), make: (e: ToolEvent) => out(skewAbout(0, (local(e.pt).y - pt.y) / (pt.x - box.x || 1), { x: box.x, y: 0 })) },
     ].sort((a, b) => a.d - b.d)
-    if (edges[0].d <= hs / 2) return edges[0]
+    if (edges[0].d <= 0.5) return edges[0]
     return { cursor: 'move', make: (e) => translation(e.pt.x - s.x, e.pt.y - s.y) }
   }
-  const nearCorner = [0, 1].some((hx) => [0, 1].some((hy) => Math.hypot(pt.x - box.x - hx * box.w, pt.y - box.y - hy * box.h) < hs * 3.5))
+  const nearCorner = [0, 1].some((hx) => [0, 1].some((hy) => { const p = at(f, hx, hy); return Math.hypot(s.x - p.x, s.y - p.y) < hs * 3.5 }))
   return nearCorner ? rotate : null
 }
 
 /** Cursor for the Free Transform tool hovering at `pt`, so the scale, skew and rotate zones are findable. */
 export function transformCursor(pt: Point) {
-  const box = selBox()
-  return (box && transformFor(box, pt)?.cursor) ?? 'default'
+  const f = frameOf()
+  return (f && transformFor(f, pt)?.cursor) ?? 'default'
 }
 
 // Flash's Arrow cursors: the pointer with a small badge saying what a drag will do.
@@ -572,21 +608,27 @@ export function selectAt(pt: Point) {
 const freeTransform: StageTool = {
   down(e) {
     start = e
-    const box = selBox()
-    transform = (box && transformFor(box, e.pt)?.make) ?? null
+    const f = frameOf()
+    transform = (f && transformFor(f, e.pt)?.make) ?? null
     if (!transform) arrow.down!(e) // nothing grabbed: behave as the Arrow tool, to pick what to transform
   },
   move(e) {
     if (!transform) return arrow.move!(e)
-    if (dragged(e)) editItems(transformSelection(baseItems.value, selection.value, transform(e)))
+    if (dragged(e)) editItems(transformSelection(baseItems.value, selection.value, (live = transform(e))))
   },
   up(e) {
     if (!transform) return arrow.up!(e)
-    dragged(e) ? commit(doc.value) : revert()
+    const f = frameOf()
+    if (dragged(e)) {
+      commit(doc.value)
+      if (f) kept = { r: f.r, F: multiply(live, f.F), sel: selection.value, doc: committed.value }
+    } else revert()
     transform = null
+    live = identity
   },
   cancel() {
     transform = null
+    live = identity
     arrow.cancel!()
   },
 }
@@ -698,17 +740,22 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
       if (b) ctx.strokeRect(b.x, b.y, b.w, b.h)
     }
     ctx.restore()
-    const box = tool.value === 'freeTransform' && !off && selectionBounds(doc.value, items.value, sel)
-    if (box) {
+    const base = tool.value === 'freeTransform' && !off && frameOf()
+    if (base) {
+      const f = { r: base.r, F: multiply(live, base.F) } // follows the drag in progress
       const hs = (coarse ? 10 : 6) * px
       ctx.strokeStyle = ctx.fillStyle = '#000'
       ctx.lineWidth = px
-      ctx.strokeRect(box.x, box.y, box.w, box.h)
-      for (const { hx, hy } of handles) ctx.fillRect(box.x + hx * box.w - hs / 2, box.y + hy * box.h - hs / 2, hs, hs)
-      const knob = knobAt(box)
+      ctx.beginPath()
+      for (const [hx, hy] of [[0, 0], [1, 0], [1, 1], [0, 1]]) ctx.lineTo(at(f, hx, hy).x, at(f, hx, hy).y)
+      ctx.closePath()
+      ctx.stroke()
+      for (const { hx, hy } of handles) ctx.fillRect(at(f, hx, hy).x - hs / 2, at(f, hx, hy).y - hs / 2, hs, hs)
+      const knob = knobAt(f)
       if (knob) {
+        const top = at(f, 0.5, 0)
         ctx.beginPath()
-        ctx.moveTo(knob.x, box.y)
+        ctx.moveTo(top.x, top.y)
         ctx.lineTo(knob.x, knob.y)
         ctx.stroke()
         ctx.beginPath()
