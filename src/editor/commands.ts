@@ -1,3 +1,4 @@
+import { drawTimeline } from '../core/render'
 import { wouldNest, arrange, breakApart, convertToSymbol, copyItems, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
 import { viewCentre } from './Stage'
 import { showContext } from './MenuBar'
@@ -178,10 +179,34 @@ const newSymbol = () =>
     editSymbol(id)
   })
 
+// Revert goes back to the document as last opened, saved or started (or as restored at launch).
+let savedDoc = committed.value
 const newDoc = () => {
-  if (!baseItems.value.length || confirm('Discard the current document and start a new one?')) loadDoc(emptyDoc())
+  if (!baseItems.value.length || confirm('Discard the current document and start a new one?')) loadDoc((savedDoc = emptyDoc()))
+}
+const revert = () => committed.value !== savedDoc && confirm('Revert to the last saved version? Changes since then are lost.') && loadDoc(savedDoc)
+/** Export Image: the current frame of the scene as a PNG at the stage size. */
+const exportImage = () => {
+  const d = committed.value
+  const root = parents.value[0] ?? loc.value
+  const canvas = document.createElement('canvas')
+  canvas.width = d.width
+  canvas.height = d.height
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = d.background
+  ctx.fillRect(0, 0, d.width, d.height)
+  drawTimeline(ctx, d, d.scenes[root.scene].timeline, root.frame)
+  canvas.toBlob((blob) => {
+    if (!blob) return
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = 'Untitled-1.png'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  })
 }
 const save = () => {
+  savedDoc = committed.value
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([JSON.stringify(committed.value)], { type: 'application/json' }))
   a.download = 'Untitled-1.fish'
@@ -196,7 +221,7 @@ const open = () => {
     const file = input.files?.[0]
     if (!file) return
     try {
-      loadDoc(parseDoc(await file.text()))
+      loadDoc((savedDoc = parseDoc(await file.text())))
     } catch (e) {
       alert(`Could not open "${file.name}".\n${(e as Error).message}`)
     }
@@ -266,6 +291,10 @@ export const actions: Record<string, () => void> = {
   'Edit in Place': () => { const i = editable(); if (i) enterEdit(i) },
   'Edit All': () => exitEdit(parents.value.length),
   'Document...': askDocument,
+  Close: newDoc,
+  Revert: revert,
+  'Export Image...': exportImage,
+  'About Mackerelmedia Fish MX': () => alert('Mackerelmedia Fish MX\n\nA Flash MX-style animation editor that runs in the browser.\nAn homage, not affiliated with Macromedia or Adobe.'),
   ...Object.fromEntries(fonts.map((f) => [f, setText({ font: f })])),
   ...Object.fromEntries(textSizes.map((n) => [String(n), setText({ size: n })])),
   Plain: setText({ bold: false, italic: false }),
