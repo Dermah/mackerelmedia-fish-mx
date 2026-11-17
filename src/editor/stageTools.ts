@@ -10,6 +10,7 @@ import { path2d } from '../core/render'
 import {
   baseItems, basePaths, brushSize, coarse, eraserSize, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
   lasso, marquee, parents, textEdit, textStyle, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
+  hideEdges,
 } from './state'
 
 /** Pointer position in the coordinates of the container being edited (`pt`) and in screen pixels. */
@@ -686,7 +687,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
   ctx.translate(v.x, v.y)
   ctx.scale(v.zoom, v.zoom)
   ctx.transform(...ctxMatrix.value)
-  if (sel.size) {
+  if (sel.size && !hideEdges.value) {
     ctx.save()
     if (off) ctx.translate(off.x, off.y)
     // Selected raw paths: dot texture, drawn with the cached Path2D objects and pinned to device pixels.

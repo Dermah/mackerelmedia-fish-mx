@@ -7,7 +7,7 @@ import { emptyDoc, getItems, newId, newLayer, parseDoc, setItems, setPaths, type
 import { addLayer, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askSymbol } from './Dialog'
 import {
-  baseItems, basePaths, commit, frameSel, layers, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
+  baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool,
 } from './state'
 
@@ -64,6 +64,22 @@ const pasteFrameRange = () => {
   frameSel.value = { l0, f0, l1: Math.min(l0 + frameClip.length, layers.value.length) - 1, f1: f0 + Math.max(...frameClip.map(layerLength)) - 1 }
 }
 const selectAllFrames = () => (frameSel.value = { l0: 0, l1: layers.value.length - 1, f0: 0, f1: Math.max(0, totalFrames.value - 1) })
+
+// View
+const zoomBy = (k: number) => () => zoomAt(k, { x: stageSize.w / 2, y: stageSize.h / 2 })
+const flip = (s: { value: boolean }) => () => (s.value = !s.value)
+const magnify = Object.fromEntries([25, 50, 100, 200, 400, 800].map((z) => [z + '%', () => showFrame(z / 100)]))
+// Window: open a panel (as a drawer on phones) and bring it into view.
+const openPanel = (id: string) => () => {
+  hidePanels.value = false
+  if (id === 'timeline') return (showTimeline.value = true)
+  if (isPhone.value) return (drawer.value = id)
+  panelOpen.value = { ...panelOpen.value, [id]: true }
+  requestAnimationFrame(() => document.querySelector(`[data-panel="${id}"]`)?.scrollIntoView({ block: 'nearest' }))
+}
+const windowPanels: Record<string, string> = {
+  Timeline: 'timeline', Properties: 'props', Actions: 'actions', 'Color Mixer': 'mixer', 'Color Swatches': 'swatches', Library: 'library', Components: 'components', Answers: 'answers',
+}
 
 const duplicate = () => selection.value.size && place(picked(), 10, 10)
 const nudge = (dx: number, dy: number) => selection.value.size && edit(transformSelection(baseItems.value, selection.value, translation(dx, dy)))
@@ -167,6 +183,18 @@ export const actions: Record<string, () => void> = {
   Paste: paste(false),
   'Paste in Place': paste(true),
   Duplicate: duplicate,
+  'Zoom In': zoomBy(2),
+  'Zoom Out': zoomBy(0.5),
+  ...magnify,
+  'Show Frame': () => showFrame(),
+  'Show All': showAll,
+  Outlines: flip(viewOutlines),
+  'Hide Edges': flip(hideEdges),
+  'Hide Panels': flip(hidePanels),
+  ...Object.fromEntries(Object.entries(windowPanels).map(([label, id]) => [label, openPanel(id)])),
+  // View > Timeline toggles; Window > Timeline shares the label, and opens it when hidden
+  Timeline: () => (hidePanels.value || !showTimeline.value ? openPanel('timeline')() : (showTimeline.value = false)),
+  'Close All Panels': () => (panelOpen.value = Object.fromEntries(Object.values(windowPanels).map((id) => [id, false])), (drawer.value = null)),
   'Cut Frames': () => (copyFrameRange(), clearFrameRange()),
   'Copy Frames': copyFrameRange,
   'Paste Frames': pasteFrameRange,
@@ -204,7 +232,13 @@ export const actions: Record<string, () => void> = {
 }
 
 /** Menu items that show a tick. */
-export const checks: Record<string, () => boolean> = { 'Loop Playback': () => loopPlayback.value }
+export const checks: Record<string, () => boolean> = {
+  'Loop Playback': () => loopPlayback.value,
+  Outlines: () => viewOutlines.value,
+  'Hide Edges': () => hideEdges.value,
+  'Hide Panels': () => hidePanels.value,
+  Timeline: () => showTimeline.value && !hidePanels.value,
+}
 
 const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
@@ -220,7 +254,17 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase()
   if (penBusy() && (k === 'enter' || k === 'escape')) return finishPen()
   const run =
-    k === 'f8' ? (ctrl ? newSymbol : toSymbol)
+    // longest modifier combinations first: Ctrl+Alt+Shift+O must not reach Ctrl+O
+    ctrl && e.altKey && e.shiftKey && k === 'o' ? actions.Outlines
+    : ctrl && e.altKey && k === 't' ? () => (showTimeline.value = !showTimeline.value)
+    : ctrl && (k === '=' || k === '+') ? actions['Zoom In']
+    : ctrl && k === '-' ? actions['Zoom Out']
+    : ctrl && k === '1' ? actions['100%']
+    : ctrl && k === '2' ? actions['Show Frame']
+    : ctrl && k === '3' ? actions['Show All']
+    : ctrl && k === 'h' ? actions['Hide Edges']
+    : k === 'f4' ? actions['Hide Panels']
+    : k === 'f8' ? (ctrl ? newSymbol : toSymbol)
     : ctrl && k === 'g' ? (e.shiftKey ? release(false) : group)
     : ctrl && k === 'b' ? release(true)
     : ctrl && k === 'e' ? () => exitEdit(parents.value.length)

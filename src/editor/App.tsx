@@ -1,4 +1,3 @@
-import { signal } from '@preact/signals'
 import { ColorPopup } from './ColorButton'
 import { Icon } from './icons'
 import { ContextMenu, MenuBar } from './MenuBar'
@@ -7,14 +6,14 @@ import { bottomPanels, sidePanels, type PanelDef } from './panels'
 import { Stage } from './Stage'
 import { SymbolDialog } from './Dialog'
 import { TestMovie } from './TestMovie'
-import { doc, exitEdit, isPhone, loc, parents, showFrame, view } from './state'
+import { doc, drawer, exitEdit, hidePanels, isPhone, loc, parents, showFrame, showTimeline, view } from './state'
 import { Timeline } from './Timeline'
 import { ToolsPanel } from './ToolsPanel'
 
 const Docked = ({ panels }: { panels: PanelDef[] }) => (
   <>
     {panels.map((p) => (
-      <Panel key={p.id} title={p.title} open={p.open}>
+      <Panel key={p.id} id={p.id} title={p.title} open={p.open}>
         <p.body />
       </Panel>
     ))}
@@ -22,7 +21,6 @@ const Docked = ({ panels }: { panels: PanelDef[] }) => (
 )
 
 // Phone: every docked panel becomes a tab along the bottom that opens as a drawer over the stage.
-const drawer = signal<string | null>(null)
 
 function Dock({ panels }: { panels: PanelDef[] }) {
   const p = panels.find((p) => p.id === drawer.value)
@@ -87,7 +85,7 @@ function InfoBar() {
 export function App() {
   const phone = isPhone.value
   return (
-    <div class={'app' + (phone ? ' phone' : '')}>
+    <div class={'app' + (phone ? ' phone' : '') + (hidePanels.value ? ' no-panels' : '')}>
       <div class="titlebar">
         <Icon name="fish" />
         <span>Mackerelmedia Fish MX - [Untitled-1]</span>
@@ -100,7 +98,7 @@ export function App() {
       <div class="main">
         <ToolsPanel />
         <div class="center">
-          <Timeline />
+          {showTimeline.value && <Timeline />}
           <InfoBar />
           <Stage />
           {!phone && <Docked panels={bottomPanels} />}

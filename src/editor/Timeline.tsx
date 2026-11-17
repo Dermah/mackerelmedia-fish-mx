@@ -142,7 +142,7 @@ export function Timeline() {
   }
 
   return (
-    <Panel title="Timeline" class="timeline">
+    <Panel id="timeline" title="Timeline" class="timeline">
       <div class="tl">
         <div class="tl-layers">
           <div class="tl-head">

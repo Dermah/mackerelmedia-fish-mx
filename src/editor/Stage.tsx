@@ -5,7 +5,7 @@ import type { Point } from '../core/model'
 import { apply, invert } from '../core/matrix'
 import { timelineOf } from '../core/model'
 import { drawItems, drawTimeline } from '../core/render'
-import { canEdit, frameFocus, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { canEdit, frameFocus, viewOutlines, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { fontCss } from '../core/text'
 import { scaleOf } from '../core/matrix'
 import { drawOverlay, finishText, pickLayer, selectAt, tools, transformCursor, arrowCursor, type ToolEvent } from './stageTools'
@@ -106,7 +106,7 @@ export function Stage() {
       }
       const off = dragOffset.value
       const moved = off && { ids: selection.value, ...off }
-      if (l.groups?.length) drawItems(ctx, d, items.value, { moved })
+      if (l.groups?.length) drawItems(ctx, d, items.value, { moved, outline: viewOutlines.value })
       else if (timeline) {
         if (onion.value !== 'off' && !playing.value) {
           // Onion skin: two frames either side of the playhead, fainter with distance.
@@ -117,7 +117,7 @@ export function Stage() {
           }
           ctx.globalAlpha = 1
         }
-        drawTimeline(ctx, d, timeline, l.frame, { moved })
+        drawTimeline(ctx, d, timeline, l.frame, { moved, outline: viewOutlines.value })
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.strokeStyle = '#000'

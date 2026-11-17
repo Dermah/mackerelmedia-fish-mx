@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import { actions, checks } from './commands'
-import { menus } from './menus'
+import { menus, submenus } from './menus'
 
 const open = signal<number | null>(null)
 const context = signal<{ x: number; y: number; items: string[] } | null>(null)
@@ -22,6 +22,17 @@ function MenuItems({ items }: { items: readonly string[] }) {
         const sub = item.endsWith('>')
         const [label, key] = (sub ? item.slice(0, -1) : item).split('\t')
         const run = !sub && actions[label]
+        const kids = sub && submenus[label]
+        if (kids)
+          return (
+            <div class="menu-item has-sub" role="menuitem" aria-haspopup="true" tabIndex={0}>
+              <span>{label}</span>
+              <span>▸</span>
+              <div class="menu sub" role="menu">
+                <MenuItems items={kids} />
+              </div>
+            </div>
+          )
         return run ? (
           <div class="menu-item" role="menuitem" onClick={() => (run(), closeAll())}>
             <span>{checks[label]?.() && <b class="menu-check">✓</b>}{label}</span>

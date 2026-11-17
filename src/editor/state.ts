@@ -1,6 +1,8 @@
 import { batch, computed, effect, signal } from '@preact/signals'
 import { fillFor, isGradient, type Fill } from '../core/fill'
-import { identity, multiply, scaleOf, translation } from '../core/matrix'
+import { identity, multiply, scaleOf, transformRect, translation } from '../core/matrix'
+import { itemBounds } from '../core/items'
+import { union } from '../core/geom'
 import {
   emptyDoc, getItems, getPaths, parseDoc, setItems, setPaths, timelineOf,
   type Doc, type Group, type Instance, type Item, type Loc, type Path, type Point, type Rect,
@@ -247,4 +249,23 @@ export function setStrokeWidth(w: number) {
   if (!(w > 0)) return
   strokeWidth.value = Math.min(10, w)
   editSelected((p) => (p.stroke ? { ...p, stroke: { ...p.stroke, width: strokeWidth.value } } : p))
+}
+
+// View and Window menu state.
+export const viewOutlines = signal(false)
+export const hideEdges = signal(false)
+export const hidePanels = signal(false)
+export const showTimeline = signal(true)
+/** Docked panels' open state by id, so the Window menu can open them; unset means the panel's default. */
+export const panelOpen = signal<Record<string, boolean>>({})
+/** Phone: the panel showing as a drawer over the stage. */
+export const drawer = signal<string | null>(null)
+
+/** Show All: zoom and centre on everything in the current frame (or the stage if it is empty). */
+export function showAll() {
+  const b = items.value.map((i) => itemBounds(doc.value, i)).reduce<Rect | null>((a, r) => (!r ? a : a ? union(a, r) : r), null)
+  if (!b || !b.w || !b.h) return showFrame()
+  const r = transformRect(b, ctxMatrix.value)
+  const zoom = Math.min(20, (stageSize.w - 24) / r.w, (stageSize.h - 24) / r.h)
+  view.value = { zoom, x: stageSize.w / 2 - (r.x + r.w / 2) * zoom, y: stageSize.h / 2 - (r.y + r.h / 2) * zoom }
 }

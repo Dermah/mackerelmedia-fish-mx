@@ -177,6 +177,59 @@ select.field {
   position: absolute;
   margin-left: -13px;
 }
+.no-panels .tools,
+.no-panels .timeline,
+.no-panels .right,
+.no-panels .center > .panel,
+.no-panels .dock {
+  display: none;
+}
+.menu-item.has-sub {
+  position: relative;
+}
+.menu.sub {
+  display: none;
+  top: -3px;
+  left: 100%;
+}
+/* hover on desktop; a tap focuses the item on touch */
+.menu-item.has-sub:hover > .menu.sub,
+.menu-item.has-sub:focus-within > .menu.sub {
+  display: block;
+}
+.menu-item.has-sub:hover,
+.menu-item.has-sub:focus-within {
+  background: var(--select);
+  color: #fff;
+}
+.menu.sub .menu-item:not(:hover) {
+  background: none;
+  color: #000;
+}
+.menu.sub .menu-item.disabled {
+  color: var(--shadow);
+}
+/* a scrolling menu would clip its submenus; menus that have them are short enough not to scroll */
+.menu:has(> .has-sub) {
+  overflow: visible;
+  max-height: none;
+}
+/* phones: submenus open in place, under their item */
+.phone .menu:has(> .has-sub) {
+  overflow-y: auto;
+  max-height: calc(100dvh - 60px);
+}
+.phone .menu.sub {
+  position: static;
+  box-shadow: none;
+  padding: 0 0 0 12px;
+}
+.phone .menu-item.has-sub {
+  flex-wrap: wrap;
+}
+.phone .menu-item.has-sub > .menu.sub {
+  flex-basis: 100%;
+}
 .menu.context {
   position: fixed;
   z-index: 300;

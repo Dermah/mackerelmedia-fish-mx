@@ -1,9 +1,11 @@
 import type { ComponentChildren } from 'preact'
-import { useState } from 'preact/hooks'
+import { panelOpen } from './state'
 import { Icon } from './icons'
 
 type Props = {
   title: string
+  /** Keys the open state in `panelOpen`, so menus can open the panel. */
+  id?: string
   open?: boolean
   forceOpen?: boolean
   onTitleClick?: () => void
@@ -11,12 +13,12 @@ type Props = {
   children: ComponentChildren
 }
 
-export function Panel({ title, open = true, forceOpen, onTitleClick, class: cls = '', children }: Props) {
-  const [isOpen, setOpen] = useState(open)
+export function Panel({ title, id = title, open = true, forceOpen, onTitleClick, class: cls = '', children }: Props) {
+  const isOpen = panelOpen.value[id] ?? open
   const shown = forceOpen || isOpen
-  const toggle = onTitleClick ?? (() => setOpen(!isOpen))
+  const toggle = onTitleClick ?? (() => (panelOpen.value = { ...panelOpen.value, [id]: !isOpen }))
   return (
-    <section class={`panel ${cls} ${shown ? '' : 'collapsed'}`}>
+    <section class={`panel ${cls} ${shown ? '' : 'collapsed'}`} data-panel={id}>
       <div
         class="panel-title"
         role="button"

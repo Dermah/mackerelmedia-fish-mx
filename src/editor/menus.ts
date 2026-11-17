@@ -201,3 +201,8 @@ export const menus = [
     -
     About Mackerelmedia Fish MX`),
 ]
+
+/** Submenu contents, by the label of the item that opens them. Submenus not listed stay greyed. */
+export const submenus: Record<string, string[]> = {
+  Magnification: ['25%', '50%', '100%\tCtrl+1', '200%', '400%', '800%', '-', 'Show Frame\tCtrl+2', 'Show All\tCtrl+3'],
+}
