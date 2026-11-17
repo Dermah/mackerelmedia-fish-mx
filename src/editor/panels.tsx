@@ -6,7 +6,8 @@ import { itemBounds, selectionBounds, symbolUses, transformSelection, wouldNest 
 import { identity, scaleAbout, translation } from '../core/matrix'
 import { newId } from '../core/model'
 import { drawTimeline } from '../core/render'
-import { actions, duplicateSymbol, swapSymbol } from './commands'
+import { actions, duplicateSymbol, insertScene, swapSymbol } from './commands'
+import { duplicateScene, moveScene, renameScene } from '../core/scenes'
 import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
 import { Icon } from './icons'
@@ -18,7 +19,7 @@ import { fonts } from '../core/text'
 import { setTween } from '../core/timeline'
 import { defaultTween, type Tween } from '../core/tween'
 import { keyframeAt } from '../core/model'
-import { activeColor, baseItems, canEdit, commit, committed, doc, editItems, editSymbol, frameFocus, items, layers, textStyle, loc, parents, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
+import { goScene, activeColor, baseItems, canEdit, commit, committed, doc, editItems, editSymbol, frameFocus, items, layers, textStyle, loc, parents, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
 
 // Static shells of the docked panels. Each becomes live in the milestone that needs it.
 
@@ -319,6 +320,55 @@ function Library() {
   )
 }
 
+// Scene panel (Modify > Scene..., Shift+F2): pick, rename (double-click), reorder (drag), add, duplicate, remove.
+function Scenes() {
+  const scenes = doc.value.scenes, cur = loc.value.scene
+  const [renaming, setRenaming] = useState<number | null>(null)
+  const rename = (i: number, name: string) => {
+    setRenaming(null)
+    if (name.trim() && name !== scenes[i].name) commit(renameScene(committed.value, i, name.trim()))
+  }
+  // Pointer drag rather than HTML drag-and-drop, so it works with touch.
+  const startDrag = (from: number) => {
+    const done = new AbortController()
+    addEventListener('pointerup', (e) => {
+      done.abort()
+      const to = Number((document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-scene]') as HTMLElement | null)?.dataset.scene ?? from)
+      if (to !== from) commit(moveScene(committed.value, from, to)), goScene(to)
+    }, { signal: done.signal })
+    addEventListener('pointercancel', () => done.abort(), { signal: done.signal })
+  }
+  return (
+    <div class="library">
+      <ul class="list library-list">
+        {scenes.map((s, i) => (
+          <li data-scene={i} class={i === cur ? 'selected' : ''} onPointerDown={() => startDrag(i)} onClick={() => i !== cur && goScene(i)} onDblClick={() => setRenaming(i)}>
+            <Icon name="scene" />
+            {renaming === i ? (
+              <input
+                class="field tl-name"
+                aria-label="Scene name"
+                value={s.name}
+                ref={(el) => el?.focus()}
+                onBlur={(e) => rename(i, e.currentTarget.value)}
+                onKeyDown={(e) => (e.key === 'Enter' ? e.currentTarget.blur() : e.key === 'Escape' && setRenaming(null))}
+              />
+            ) : (
+              <span class="tl-name">{s.name}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div class="tl-foot">
+        <button class="tl-btn" title="Duplicate Scene" aria-label="Duplicate Scene" onClick={() => (commit(duplicateScene(committed.value, cur)), goScene(cur + 1))}><Icon name="duplicate" /></button>
+        <button class="tl-btn" title="Add Scene" aria-label="Add Scene" onClick={insertScene}><Icon name="newLayer" /></button>
+        <span class="spacer" />
+        <button class="tl-btn" title="Delete Scene" aria-label="Delete Scene" disabled={scenes.length < 2} onClick={actions['Remove Scene']}><Icon name="trash" /></button>
+      </div>
+    </div>
+  )
+}
+
 const toHex = (rgb: number[]) => '#' + rgb.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')
 const toRgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
 function hsl(h: number, s: number, l: number) {
@@ -474,4 +524,5 @@ export const sidePanels: PanelDef[] = [
   { id: 'library', title: 'Library - Untitled-1', tab: 'Library', open: true, body: Library },
   { id: 'components', title: 'Components', tab: 'Components', open: false, body: Components },
   { id: 'answers', title: 'Answers', tab: 'Answers', open: false, body: Answers },
+  { id: 'scene', title: 'Scene', tab: 'Scene', open: false, body: Scenes },
 ]

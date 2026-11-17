@@ -6,7 +6,7 @@ import { bottomPanels, sidePanels, type PanelDef } from './panels'
 import { Stage } from './Stage'
 import { AboutDialog, DocumentDialog, LayerDialog, SymbolDialog } from './Dialog'
 import { TestMovie } from './TestMovie'
-import { doc, drawer, editSymbol, exitEdit, hidePanels, isPhone, loc, parents, showFrame, showTimeline, view } from './state'
+import { doc, drawer, editSymbol, exitEdit, goScene, hidePanels, isPhone, loc, parents, showFrame, showTimeline, view } from './state'
 import { Timeline } from './Timeline'
 import { ToolsPanel } from './ToolsPanel'
 
@@ -55,7 +55,7 @@ const zooms = [25, 50, 100, 200, 400, 800]
 // Labels are numbered so two scenes or symbols with the same name stay distinct.
 const pickScene = (e: MouseEvent) => {
   const names = doc.value.scenes.map((s, i) => `${i + 1}. ${s.name}`)
-  showContext(e, names, Object.fromEntries(names.map((n, i) => [n, () => (exitEdit(parents.value.length), (loc.value = { scene: i, layer: 0, frame: 0 }))])))
+  showContext(e, names, Object.fromEntries(names.map((n, i) => [n, () => goScene(i)])))
 }
 const pickSymbol = (e: MouseEvent) => {
   const syms = Object.values(doc.value.library).sort((a, b) => a.name.localeCompare(b.name))

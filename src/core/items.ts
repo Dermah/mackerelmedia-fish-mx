@@ -16,6 +16,8 @@ const copyItem = (i: Item): Item =>
   : { ...i, id: newId() }
 /** Deep copy with fresh ids, so the copy can be selected and edited independently. */
 export const copyItems = (items: Item[]): Item[] => items.map(copyItem)
+/** Deep copy of a timeline with fresh item ids. */
+export const copyTimeline = (t: Timeline): Timeline => ({ layers: t.layers.map((l) => ({ ...l, keyframes: l.keyframes.map((k) => ({ ...k, items: copyItems(k.items) })) })) })
 
 /** Rewrites the selected paths and items; returning null from a callback deletes that one. */
 export function mapSelection(

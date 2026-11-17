@@ -35,6 +35,7 @@ const icons = {
   newLayer: `<path d="M1.5 5.5h7l3 3v5h-10z" fill="#fff" stroke="#000"/><path d="M12 1v5M9.5 3.5h5" stroke="#000"/>`,
   guide: `<path d="M2 13C4 5 10 3 14 4" fill="none" stroke="#06c" stroke-dasharray="2 1"/><circle cx="4" cy="10.5" r="2" fill="#c00"/>`,
   folder: `<path d="M1.5 4.5h5l1 1.5h7v7h-13z" fill="#fc6" stroke="#000"/>`,
+  duplicate: `<rect x="2.5" y="2.5" width="8" height="8" fill="#fff" stroke="#000"/><rect x="5.5" y="5.5" width="8" height="8" fill="#fff" stroke="#000"/>`,
   trash: `<path d="M4.5 5.5h7v8h-7zM3 5.5h10M6.5 3.5h3v2h-3zM6.5 7.5v4M9.5 7.5v4" ${S}/>`,
   center: `<rect x="2.5" y="4.5" width="11" height="7" fill="#fff" stroke="#000"/><rect x="6.5" y="4.5" width="3" height="7" fill="#c00"/>`,
   onion: `<rect x="2.5" y="2.5" width="8" height="8" fill="#fff" stroke="#888"/><rect x="5.5" y="5.5" width="8" height="8" fill="#9cf" stroke="#000"/>`,

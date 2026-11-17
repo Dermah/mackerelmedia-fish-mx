@@ -1,9 +1,9 @@
 import { signal } from '@preact/signals'
-import { actions, checks } from './commands'
+import { actions, checks, dynamicSubs, menuRuns } from './commands'
 import { menus, submenus } from './menus'
 
 const open = signal<number | null>(null)
-type Runs = Record<string, () => void>
+export type Runs = Record<string, () => void>
 const context = signal<{ x: number; y: number; items: string[]; runs?: Runs } | null>(null)
 const closeAll = () => ((open.value = null), (context.value = null))
 addEventListener('pointerdown', closeAll)
@@ -23,14 +23,15 @@ function MenuItems({ items, runs }: { items: readonly string[]; runs?: Runs }) {
         const sub = item.endsWith('>')
         const [label, key] = (sub ? item.slice(0, -1) : item).split('\t')
         const run = !sub && (runs?.[label] ?? actions[label])
-        const kids = sub && submenus[label]
+        const dyn = sub ? dynamicSubs[label]?.() : undefined
+        const kids = dyn?.items ?? (sub && submenus[label])
         if (kids)
           return (
             <div class="menu-item has-sub" role="menuitem" aria-haspopup="true" tabIndex={0}>
               <span>{label}</span>
               <span>▸</span>
               <div class="menu sub" role="menu">
-                <MenuItems items={kids} />
+                <MenuItems items={kids} runs={dyn?.runs} />
               </div>
             </div>
           )
@@ -62,7 +63,7 @@ export function MenuBar() {
           {title}
           {open.value === i && (
             <div class="menu" role="menu" onPointerDown={(e) => e.stopPropagation()}>
-              <MenuItems items={items} />
+              <MenuItems items={items} runs={menuRuns[title]} />
             </div>
           )}
         </div>

@@ -76,6 +76,8 @@ function step(d: number) {
     // The symbol or group being edited, or the layer under the playhead, may no longer exist.
     // shortcut: a stale in-place matrix is kept if the instance was only moved; re-enter to refresh it.
     while (parents.value.length && !getItems(doc.value, loc.value) && !(timelineOf(doc.value, loc.value) && !loc.value.groups?.length)) exitEdit()
+    // undoing Insert Scene can remove the scene being shown
+    if (loc.value.scene >= doc.value.scenes.length) goScene(doc.value.scenes.length - 1)
     setLoc({})
   })
 }
@@ -154,6 +156,18 @@ export const canEdit = computed(() => {
 // Playback in the editor (Control > Play). Stops at the last frame unless Loop Playback is on.
 export const playing = signal(false)
 export const loopPlayback = signal(false)
+/** Control > Play All Scenes: playback runs on into the next scene. */
+export const playAllScenes = signal(false)
+/** Shows scene `i` from its first frame, leaving any symbol or group being edited. */
+export function goScene(i: number) {
+  if (i < 0 || i >= doc.value.scenes.length) return
+  batch(() => {
+    exitEdit(parents.value.length)
+    loc.value = { scene: i, layer: 0, frame: 0 }
+    selection.value = new Set()
+    frameSel.value = null
+  })
+}
 export const onion = signal<'off' | 'skin' | 'outline'>('off')
 /** How many frames either side onion skin shows (Modify Onion Markers); Infinity for all. */
 export const onionRange = signal(2)
@@ -168,8 +182,10 @@ export function play() {
   playing.value = true
   timer = setInterval(() => {
     const next = loc.value.frame + 1
+    const allScenes = playAllScenes.value && !parents.value.length, scene = loc.value.scene
     if (next < totalFrames.value) setLoc({ frame: next })
-    else if (loopPlayback.value) setLoc({ frame: 0 })
+    else if (allScenes && scene < doc.value.scenes.length - 1) goScene(scene + 1)
+    else if (loopPlayback.value) allScenes ? goScene(0) : setLoc({ frame: 0 })
     else stop()
   }, 1000 / doc.value.fps)
 }

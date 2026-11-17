@@ -1,7 +1,8 @@
 import { drawTimeline } from '../core/render'
-import { wouldNest, arrange, breakApart, convertToSymbol, copyItems, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
+import { wouldNest, arrange, breakApart, convertToSymbol, copyItems, copyTimeline, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
 import { viewCentre } from './Stage'
-import { showContext } from './MenuBar'
+import { showContext, type Runs } from './MenuBar'
+import { addScene, removeScene } from '../core/scenes'
 import { textSizes } from './menus'
 import { fonts } from '../core/text'
 import { neighbours, smoothCmds, straightenCmds } from '../core/geom'
@@ -14,7 +15,7 @@ import { askDocument, askLayer, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool, items, enterEdit, snapOn, textStyle, floatPaths,
-  lasso,
+  lasso, goScene, playAllScenes,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -84,8 +85,33 @@ const openPanel = (id: string) => () => {
   requestAnimationFrame(() => document.querySelector(`[data-panel="${id}"]`)?.scrollIntoView({ block: 'nearest' }))
 }
 const windowPanels: Record<string, string> = {
-  Timeline: 'timeline', Properties: 'props', Actions: 'actions', 'Color Mixer': 'mixer', 'Color Swatches': 'swatches', Library: 'library', Components: 'components', Answers: 'answers',
+  Scene: 'scene', Timeline: 'timeline', Properties: 'props', Actions: 'actions', 'Color Mixer': 'mixer', 'Color Swatches': 'swatches', Library: 'library', Components: 'components', Answers: 'answers',
 }
+
+// Scenes: Insert > Scene, Remove Scene, View > Goto
+const sceneEdit = (f: (d: Doc, i: number) => Doc, go: (i: number) => number) => () => {
+  const i = loc.value.scene
+  commit(f(committed.value, i))
+  goScene(go(i))
+}
+export const insertScene = sceneEdit(addScene, (i) => i + 1)
+const gotoScene = (which: string) => () => {
+  const i = loc.value.scene, n = committed.value.scenes.length
+  goScene({ 'First Scene': 0, 'Previous Scene': i - 1, 'Next Scene': i + 1, 'Last Scene': n - 1 }[which]!)
+}
+/** Submenus built when opened: View > Goto lists the scenes. */
+export const dynamicSubs: Record<string, () => { items: string[]; runs: Runs }> = {
+  Goto: () => {
+    const moves = ['First Scene\tHome', 'Previous Scene\tPgUp', 'Next Scene\tPgDn', 'Last Scene\tEnd']
+    const names = committed.value.scenes.map((s, i) => `${i + 1}. ${s.name}`)
+    return {
+      items: [...moves, '-', ...names],
+      runs: Object.fromEntries([...moves.map((m) => [m.split('\t')[0], gotoScene(m.split('\t')[0])]), ...names.map((n, i) => [n, () => goScene(i)])]),
+    }
+  },
+}
+/** Items whose label another menu also uses: Insert > Scene adds one, Window > Scene opens the panel. */
+export const menuRuns: Record<string, Runs> = { Insert: { Scene: insertScene } }
 
 // Modify > Transform and Arrange
 const turn = (m: (c: Point) => Matrix) => () => {
@@ -123,7 +149,7 @@ export function duplicateSymbol(symId = selectedInstance()?.symbolId) {
   const inst = selectedInstance()?.symbolId === symId ? selectedInstance() : null
   askSymbol('Duplicate Symbol', sym.name + ' copy', (name, kind) => {
     const id = newId()
-    const timeline = { layers: sym.timeline.layers.map((l) => ({ ...l, keyframes: l.keyframes.map((k) => ({ ...k, items: copyItems(k.items) })) })) }
+    const timeline = copyTimeline(sym.timeline)
     const d = { ...committed.value, library: { ...committed.value.library, [id]: { id, name, kind, timeline } } }
     commit(inst ? retarget(d, inst.id, id) : d)
   })
@@ -354,6 +380,10 @@ export const actions: Record<string, () => void> = {
   'Step Forward': stepBy(1),
   'Step Backward': stepBy(-1),
   'Loop Playback': () => (loopPlayback.value = !loopPlayback.value),
+  'Play All Scenes': () => (playAllScenes.value = !playAllScenes.value),
+  'Test Scene': () => (stop(), (testing.value = { ...committed.value, scenes: [committed.value.scenes[loc.value.scene]] })),
+  'Remove Scene': () => committed.value.scenes.length > 1 && sceneEdit(removeScene, (i) => Math.max(0, i - 1))(),
+  'Scene...': openPanel('scene'),
   // the same commands under their right-click names
   'Insert Layer': insertLayer,
   'Delete Layer': removeLayer,
@@ -365,6 +395,7 @@ export const actions: Record<string, () => void> = {
 /** Menu items that show a tick. */
 export const checks: Record<string, () => boolean> = {
   'Loop Playback': () => loopPlayback.value,
+  'Play All Scenes': () => playAllScenes.value,
   Outlines: () => viewOutlines.value,
   'Hide Edges': () => hideEdges.value,
   'Snap to Objects': () => snapOn.value,
@@ -417,7 +448,12 @@ addEventListener('keydown', (e) => {
     : k === 'f5' ? (e.shiftKey ? removeFrames : frame)
     : k === 'f6' ? (e.shiftKey ? clearKey : keyframe)
     : k === 'f7' ? blankKeyframe
-    : k === 'enter' ? (ctrl ? actions['Test Movie'] : togglePlay)
+    : k === 'enter' ? (ctrl ? actions[e.altKey ? 'Test Scene' : 'Test Movie'] : togglePlay)
+    : k === 'f2' && e.shiftKey ? openPanel('scene')
+    : k === 'home' ? gotoScene('First Scene')
+    : k === 'end' ? gotoScene('Last Scene')
+    : k === 'pageup' ? gotoScene('Previous Scene')
+    : k === 'pagedown' ? gotoScene('Next Scene')
     : k === 'f12' && e.shiftKey ? actions.Publish
     : k === ',' ? stepBy(-1)
     : k === '.' ? stepBy(1)
