@@ -2,6 +2,7 @@ import { signal } from '@preact/signals'
 import type { SymbolKind } from '../core/model'
 import { commit, committed, loc, showFrame } from './state'
 import { updateLayer } from '../core/timeline'
+import { logo } from './logo'
 import { timelineOf } from '../core/model'
 
 type Reg = { x: number; y: number }
@@ -158,6 +159,65 @@ export function LayerDialog() {
           </div>
         </div>
       </form>
+    </div>
+  )
+}
+
+const aboutOpen = signal(false)
+export const showAbout = () => (aboutOpen.value = true)
+
+// Credits roll, in the manner of the era's about boxes.
+const credits: [string, string[]][] = [
+  ['Concept, Direction & Testing', ['Sputnik']],
+  ['Engineering', ['Claude (Anthropic)']],
+  ['Chief Mackerel', ['Sputnik']],
+  ['Merge Drawing & Other Dark Arts', ['paper.js by Jürg Lehni & Jonathan Puckey']],
+  ['Built With', ['Preact', 'Preact Signals', 'TypeScript', 'Vite', 'Vitest']],
+  ['Bubble Wrangling', ['The School']],
+  ['Gill-Based Quality Assurance', ['Everyone who sends a bug report']],
+  ['Inspired By', ['Macromedia Flash MX (2002)', 'and every animator who learned on it']],
+  ['Special Thanks', ['You, for drawing something']],
+]
+
+/** Help > About: the splash-style about box. Click, or press Escape, to close. */
+export function AboutDialog() {
+  if (!aboutOpen.value) return null
+  const close = () => (aboutOpen.value = false)
+  return (
+    <div class="modal" role="dialog" aria-modal="true" aria-label="About Mackerelmedia Fish MX" tabIndex={-1} ref={(el) => el?.focus()}
+      onPointerDown={(e) => (e.stopPropagation(), close())} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && close())}>
+      <div class="about">
+        <div class="about-banner">
+          <svg class="about-logo" viewBox="0 0 32 32" aria-hidden="true" dangerouslySetInnerHTML={{ __html: logo }} />
+          <div>
+            <div class="about-maker">mackerelmedia<sup>®</sup></div>
+            <div class="about-name">Fish<b>MX</b></div>
+            <div class="about-tag">Animate anything that swims.</div>
+          </div>
+        </div>
+        <div class="about-body">
+          <div class="about-credits" aria-label="Credits">
+            <div class="about-roll">
+              {credits.map(([role, names]) => (
+                <p><i>{role}</i>{names.map((n) => <><br />{n}</>)}</p>
+              ))}
+            </div>
+          </div>
+          <div class="about-info">
+            <div>Version 0.9 (Build 2026)</div>
+            <div class="about-licence">
+              This copy of Fish MX is licensed to:
+              <b>You</b>
+              <span>The Pond</span>
+            </div>
+            <div class="about-serial">Serial: FMX060-0000-0042-FISH</div>
+          </div>
+        </div>
+        <div class="about-legal">
+          Copyright © 2026 Mackerelmedia. All rights reserved. Mackerelmedia and Fish MX are made-up names for a fan-made
+          homage. Not affiliated with or endorsed by Macromedia or Adobe. Flash is a trademark of Adobe.
+        </div>
+      </div>
     </div>
   )
 }

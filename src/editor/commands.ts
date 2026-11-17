@@ -10,7 +10,7 @@ import { publish, testing } from './TestMovie'
 import { rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
 import { emptyDoc, getItems, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
 import { addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
-import { askDocument, askLayer, askSymbol } from './Dialog'
+import { askDocument, askLayer, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool, items, enterEdit, snapOn, textStyle,
@@ -305,7 +305,7 @@ export const actions: Record<string, () => void> = {
   Close: newDoc,
   Revert: revert,
   'Export Image...': exportImage,
-  'About Mackerelmedia Fish MX': () => alert('Mackerelmedia Fish MX\n\nA Flash MX-style animation editor that runs in the browser.\nAn homage, not affiliated with Macromedia or Adobe.'),
+  'About Mackerelmedia Fish MX': showAbout,
   ...Object.fromEntries(fonts.map((f) => [f, setText({ font: f })])),
   ...Object.fromEntries(textSizes.map((n) => [String(n), setText({ size: n })])),
   Plain: setText({ bold: false, italic: false }),

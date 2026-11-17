@@ -1,7 +1,8 @@
+import { logo } from './logo'
 // All icons are drawn for this project in the style of the era; none are Macromedia artwork.
 const S = 'fill="none" stroke="#000"'
 const icons = {
-  fish: `<path d="M1 8c3-4 8-4 11 0-3 4-8 4-11 0z" fill="#6cf" stroke="#000"/><path d="M11.5 8l3.5-3v6z" fill="#6cf" stroke="#000"/><circle cx="4.5" cy="7.5" r=".9"/>`,
+  fish: `<g transform="scale(.5)">${logo}</g>`,
   arrow: `<path d="M4 1v11l3-2.5 2 4.5 1.5-.7-2-4.300H12z"/>`,
   subselect: `<path d="M4.5 1.5v10l2.5-2 2 4.300.9-.4-2-4.400h3z" fill="#fff" stroke="#000"/>`,
   line: `<path d="M3 13L13 3" ${S}/>`,

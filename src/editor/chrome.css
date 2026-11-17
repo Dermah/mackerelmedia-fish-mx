@@ -1104,3 +1104,103 @@ input.tl-name {
 .mixer-bright {
   touch-action: none;
 }
+
+/* Help > About */
+.about {
+  width: min(480px, 94vw);
+  background: var(--face);
+  box-shadow: var(--raised), 3px 3px 8px rgba(0, 0, 0, 0.5);
+  cursor: default;
+  user-select: none;
+}
+.about-banner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 22px 24px;
+  color: #fff;
+  background: radial-gradient(ellipse at 22% 50%, #5a1010 0, #240606 38%, #0a0a0a 75%);
+}
+.about-logo {
+  width: 92px;
+  height: 92px;
+  flex: none;
+  filter: drop-shadow(0 0 14px rgba(255, 60, 40, 0.45));
+}
+.about-maker {
+  font: 13px Verdana, sans-serif;
+  letter-spacing: 2px;
+  color: #bbb;
+}
+.about-maker sup {
+  font-size: 7px;
+}
+.about-name {
+  font: 300 44px/1.05 'Trebuchet MS', Verdana, sans-serif;
+  letter-spacing: -1px;
+}
+.about-name b {
+  margin-left: 6px;
+  font-weight: bold;
+  color: #ff4a3a;
+}
+.about-tag {
+  font: italic 12px Georgia, serif;
+  color: #aaa;
+}
+.about-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 10px 12px 6px;
+}
+.about-credits {
+  height: 118px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: var(--sunken);
+  text-align: center;
+  font-size: 11px;
+}
+.about-roll {
+  animation: about-roll 26s linear infinite;
+}
+.about-roll p {
+  margin: 0 0 10px;
+}
+@keyframes about-roll {
+  from {
+    transform: translateY(118px);
+  }
+  to {
+    transform: translateY(-100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .about-credits {
+    overflow-y: auto;
+  }
+  .about-roll {
+    animation: none;
+  }
+}
+.about-info {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  font-size: 11px;
+}
+.about-licence {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  box-shadow: var(--sunken);
+}
+.about-serial {
+  color: #444;
+}
+.about-legal {
+  padding: 4px 12px 10px;
+  font-size: 9px;
+  color: #555;
+}
