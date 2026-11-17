@@ -1204,3 +1204,16 @@ input.tl-name {
   font-size: 9px;
   color: #555;
 }
+
+/* layer folders */
+.tl-fold {
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 0;
+  width: 10px;
+  font-size: 9px;
+}
+.tl-row.folder {
+  background: #e4e4e4;
+}

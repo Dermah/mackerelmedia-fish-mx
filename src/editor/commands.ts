@@ -10,7 +10,7 @@ import { finishPen, penBusy } from './stageTools'
 import { publish, testing } from './TestMovie'
 import { multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
 import { emptyDoc, getItems, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
-import { addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
+import { addFolder, setLayers, addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
@@ -329,6 +329,11 @@ const insertLayer = () => {
   commit(addLayer(committed.value, loc.value, loc.value.layer)) // takes the current index, so it becomes current
   selection.value = new Set()
 }
+const insertFolder = () => {
+  stop()
+  commit(addFolder(committed.value, loc.value, loc.value.layer))
+  selection.value = new Set()
+}
 const removeLayer = () => {
   stop()
   commit(deleteLayer(committed.value, loc.value, loc.value.layer))
@@ -445,6 +450,10 @@ export const actions: Record<string, () => void> = {
   'Scene...': openPanel('scene'),
   // the same commands under their right-click names
   'Insert Layer': insertLayer,
+  'Layer Folder': insertFolder,
+  'Insert Folder': insertFolder,
+  'Expand All Folders': () => commit(setLayers(committed.value, loc.value, layers.value.map((l) => (l.kind === 'folder' ? { ...l, open: true } : l)))),
+  'Collapse All Folders': () => commit(setLayers(committed.value, loc.value, layers.value.map((l) => (l.kind === 'folder' ? { ...l, open: false } : l)))),
   'Delete Layer': removeLayer,
   'Insert Frame': frame,
   'Insert Keyframe': keyframe,

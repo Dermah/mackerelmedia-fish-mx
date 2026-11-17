@@ -13,7 +13,9 @@ export const timelineLength = (t: Timeline | undefined) => Math.max(0, ...(t?.la
 
 // `at` names the timeline being edited (a scene's or a symbol's); its layer and frame are ignored here.
 const layersOf = (doc: Doc, at: Loc) => timelineOf(doc, at)!.layers
-export const setLayers = (doc: Doc, at: Loc, layers: Layer[]): Doc => setTimeline(doc, at, { layers })
+// folders never hold frames, whatever a frame edit across several layers did to them
+export const setLayers = (doc: Doc, at: Loc, layers: Layer[]): Doc =>
+  setTimeline(doc, at, { layers: layers.map((l) => (l.kind === 'folder' && l.keyframes.length ? { ...l, keyframes: [] } : l)) })
 export const updateLayer = (doc: Doc, at: Loc, index: number, fn: (l: Layer) => Layer): Doc =>
   setLayers(doc, at, layersOf(doc, at).map((l, i) => (i === index ? fn(l) : l)))
 
@@ -87,23 +89,62 @@ export function moveFrame(doc: Doc, at: Loc, fromLayer: number, from: number, to
 const layerColors = ['#4f80ff', '#9933cc', '#4fff4f', '#ff800a', '#ff4fff', '#4fffff', '#808000']
 
 /** Adds an empty layer at position `index` (above the layer currently there), as long as the timeline. */
+// Layer folders: a folder is a layer of kind 'folder' with no frames; the layers below it that sit one
+// level deeper (`depth`) are inside it. A folder and its contents form a block that moves and goes together.
+export const isFolder = (l: Layer | undefined) => l?.kind === 'folder'
+const depthOf = (l: Layer | undefined) => l?.depth ?? 0
+/** End (exclusive) of layer `i`'s block: itself and, for a folder, everything inside it. */
+export function blockEnd(layers: Layer[], i: number) {
+  let j = i + 1
+  while (j < layers.length && depthOf(layers[j]) > depthOf(layers[i])) j++
+  return j
+}
+/** Whether layer `i` is out of sight in the timeline because a folder holding it is collapsed. */
+export function folded(layers: Layer[], i: number) {
+  let d = depthOf(layers[i])
+  for (let j = i - 1; j >= 0 && d > 0; j--)
+    if (depthOf(layers[j]) < d) {
+      if (layers[j].open === false) return true
+      d = depthOf(layers[j])
+    }
+  return false
+}
+const nextName = (layers: Layer[], base: string) => 1 + Math.max(0, ...layers.map((l) => +(new RegExp(`^${base} (\\d+)$`).exec(l.name)?.[1] ?? 0)))
+// a new layer or folder goes in above `index`, at the same depth (inside the same folder)
+const insert = (layers: Layer[], index: number, l: Layer) => [...layers.slice(0, index), { ...l, ...(depthOf(layers[index]) && { depth: depthOf(layers[index]) }) }, ...layers.slice(index)]
+
 export function addLayer(doc: Doc, at: Loc, index: number): Doc {
-  const layers = layersOf(doc, at)
-  const n = 1 + Math.max(0, ...layers.map((l) => +(/^Layer (\d+)$/.exec(l.name)?.[1] ?? 0)))
+  const layers = layersOf(doc, at), n = nextName(layers, 'Layer')
   const layer = { ...newLayer(`Layer ${n}`, Math.max(1, timelineLength({ layers }))), color: layerColors[(n - 1) % layerColors.length] }
-  return setLayers(doc, at, [...layers.slice(0, index), layer, ...layers.slice(index)])
+  return setLayers(doc, at, insert(layers, index, layer))
 }
 
-/** Deletes a layer. A timeline always keeps at least one. */
-export function deleteLayer(doc: Doc, at: Loc, index: number): Doc {
+/** Insert > Layer Folder: an empty, open folder above layer `index`. */
+export function addFolder(doc: Doc, at: Loc, index: number): Doc {
   const layers = layersOf(doc, at)
-  return layers.length > 1 ? setLayers(doc, at, layers.filter((_, i) => i !== index)) : doc
+  return setLayers(doc, at, insert(layers, index, { ...newLayer(`Folder ${nextName(layers, 'Folder')}`), kind: 'folder', keyframes: [] }))
 }
 
+/** Deletes a layer, or a folder with everything in it. A timeline always keeps at least one ordinary layer. */
+export function deleteLayer(doc: Doc, at: Loc, index: number): Doc {
+  const layers = layersOf(doc, at), end = blockEnd(layers, index)
+  const rest = [...layers.slice(0, index), ...layers.slice(end)]
+  return rest.some((l) => !isFolder(l)) ? setLayers(doc, at, rest) : doc
+}
+
+/**
+ * Drags layer `from` (with its contents, if a folder) onto row `to`: onto a folder it goes inside at the top,
+ * otherwise it takes that row's place and depth (above it when moving up, below when moving down).
+ */
 export function moveLayer(doc: Doc, at: Loc, from: number, to: number): Doc {
-  const layers = [...layersOf(doc, at)]
-  layers.splice(to, 0, ...layers.splice(from, 1))
-  return setLayers(doc, at, layers)
+  const layers = layersOf(doc, at), end = blockEnd(layers, from)
+  if (to >= from && to < end) return doc
+  const target = layers[to], block = layers.slice(from, end)
+  const rest = [...layers.slice(0, from), ...layers.slice(end)], ti = rest.indexOf(target)
+  const into = isFolder(target)
+  const shift = (into ? depthOf(target) + 1 : depthOf(target)) - depthOf(block[0])
+  rest.splice(into ? ti + 1 : to > from ? blockEnd(rest, ti) : ti, 0, ...block.map((l) => ({ ...l, depth: depthOf(l) + shift })))
+  return setLayers(doc, at, rest)
 }
 
 /** Sets or (with undefined) removes the tween on the keyframe under `at.frame` on layer `at.layer`. */

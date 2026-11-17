@@ -45,9 +45,13 @@ export type Layer = {
   visible: boolean
   locked: boolean
   outline: boolean
-  kind: 'normal' // grows: guide | mask | folder
+  kind: 'normal' | 'folder' // grows: guide | mask
   color?: string // outline colour
-  keyframes: Keyframe[]
+  keyframes: Keyframe[] // none for a folder
+  /** How many folders deep it sits: a layer belongs to the nearest folder above it one level up. */
+  depth?: number
+  /** A folder's contents are shown in the timeline (false: collapsed). */
+  open?: boolean
 }
 export type Timeline = { layers: Layer[] } // layers[0] is the top layer
 export type Scene = { name: string; timeline: Timeline }
@@ -199,7 +203,9 @@ export function parseDoc(text: string): Doc {
   const checkTimeline = (t: any, why: string) => {
     if (!list(t?.layers, why).length) bad(why)
     for (const l of t.layers) {
-      if (typeof l?.name !== 'string') bad('bad layer')
+      if (typeof l?.name !== 'string' || !['normal', 'folder', undefined].includes(l.kind)) bad('bad layer')
+      if ((l.depth !== undefined && !(Number.isInteger(l.depth) && l.depth >= 0 && l.depth < 64)) || (l.open !== undefined && typeof l.open !== 'boolean')) bad('bad layer')
+      if (l.kind === 'folder' && l.keyframes?.length) bad('folder with frames')
       let next = 0
       for (const k of list(l.keyframes, 'layer without keyframes')) {
         // keyframes must be contiguous spans from frame 0; the timeline operations rely on it

@@ -2,7 +2,7 @@ import { askLayer } from './Dialog'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { hasArt } from '../core/items'
 import type { Doc, Layer } from '../core/model'
-import { moveFrame, moveFrames, moveLayer, setLayers, updateLayer, type FrameRange } from '../core/timeline'
+import { blockEnd, folded, isFolder, moveFrame, moveFrames, moveLayer, setLayers, updateLayer, type FrameRange } from '../core/timeline'
 import { tweenEnd } from '../core/tween'
 import { Icon, type IconName } from './icons'
 import { showContext } from './MenuBar'
@@ -13,6 +13,11 @@ import { commit, committed, doc, frameFocus, frameSel, onionRange, layers, loc, 
 const cssPx = (el: Element, name: string) => parseFloat(getComputedStyle(el).getPropertyValue(name))
 const edit = (fn: (d: Doc) => Doc) => commit(fn(committed.value))
 const patchLayer = (i: number, patch: Partial<Layer>) => edit((d) => updateLayer(d, loc.value, i, (l) => ({ ...l, ...patch })))
+/** Show, lock and outline on a folder apply to everything inside it too. */
+const patchBlock = (i: number, patch: Partial<Layer>) => {
+  const end = blockEnd(layers.value, i)
+  edit((d) => setLayers(d, loc.value, layers.value.map((l, j) => (j >= i && j < end ? { ...l, ...patch } : l))))
+}
 type Flag = 'visible' | 'locked' | 'outline'
 type Cell = { layer: number; frame: number }
 const span = (a: Cell, b: Cell): FrameRange => ({ l0: Math.min(a.layer, b.layer), l1: Math.max(a.layer, b.layer), f0: Math.min(a.frame, b.frame), f1: Math.max(a.frame, b.frame) })
@@ -24,7 +29,7 @@ const toggleAll = (key: Flag) => {
 }
 
 const frameMenu = ['Create Motion Tween', '-', 'Cut Frames', 'Copy Frames', 'Paste Frames', 'Clear Frames', 'Select All Frames', '-', 'Insert Frame', 'Remove Frames', '-', 'Insert Keyframe', 'Insert Blank Keyframe', 'Clear Keyframe']
-const layerMenu = ['Insert Layer', 'Delete Layer', '-', 'Layer...']
+const layerMenu = ['Insert Layer', 'Delete Layer', '-', 'Insert Folder', 'Expand All Folders', 'Collapse All Folders', '-', 'Layer...']
 
 const Btn = ({ icon, label, run, active, onClick }: { icon: IconName; label: string; run?: () => void; active?: boolean; onClick?: (e: MouseEvent) => void }) => (
   <button class={'tl-btn' + (active ? ' active' : '')} title={label} aria-label={label} aria-pressed={active} disabled={!run && !onClick} onClick={onClick ?? run}>
@@ -34,6 +39,9 @@ const Btn = ({ icon, label, run, active, onClick }: { icon: IconName; label: str
 
 export function Timeline() {
   const ls = layers.value
+  // the rows on show: layers inside collapsed folders are hidden
+  const shown = ls.flatMap((_, i) => (folded(ls, i) ? [] : [i]))
+  const rowOf = (y: number, el: Element) => shown[Math.min(shown.length - 1, Math.max(0, Math.floor(y / cssPx(el, '--row'))))]
   const { layer: cur, frame } = loc.value
   const cells = Math.max(totalFrames.value + 60, 240)
   const scroller = useRef<HTMLDivElement>(null)
@@ -52,7 +60,7 @@ export function Timeline() {
   const cellAt = (ev: PointerEvent): Cell => {
     const el = scroller.current!
     const y = ev.clientY - el.firstElementChild!.getBoundingClientRect().top - cssPx(el, '--ruler')
-    return { layer: Math.min(ls.length - 1, Math.max(0, Math.floor(y / cssPx(el, '--row')))), frame: frameAt(ev) }
+    return { layer: rowOf(y, el), frame: frameAt(ev) }
   }
   // Mouse: drag across frames, or Shift-click, to select a block. (On touch a drag scrolls instead.)
   const rowDown = (e: PointerEvent, layer: number) => {
@@ -90,8 +98,7 @@ export function Timeline() {
     const far = (ev: PointerEvent) => Math.abs(ev.clientY - y0) > 5
     const target = (ev: PointerEvent) => {
       const el = rows.current!
-      const i = Math.floor((ev.clientY - el.getBoundingClientRect().top + el.scrollTop) / cssPx(el, '--row'))
-      return Math.min(ls.length - 1, Math.max(0, i))
+      return rowOf(ev.clientY - el.getBoundingClientRect().top + el.scrollTop, el)
     }
     const move = (ev: PointerEvent) => far(ev) && setDrop(target(ev))
     const end = (ev: PointerEvent) => {
@@ -101,8 +108,9 @@ export function Timeline() {
       setDrop(null)
       const to = target(ev)
       if (ev.type === 'pointerup' && far(ev) && to !== from) {
+        const moving = ls[from]
         edit((d) => moveLayer(d, loc.value, from, to))
-        setLoc({ layer: to })
+        setLoc({ layer: layers.value.findIndex((l) => l.keyframes === moving.keyframes) })
       }
     }
     addEventListener('pointermove', move)
@@ -152,15 +160,21 @@ export function Timeline() {
             <button class="tl-col" title="Show All Layers as Outlines" aria-label="Show All Layers as Outlines" onClick={() => toggleAll('outline')}><Icon name="box" /></button>
           </div>
           <div class="tl-rows" ref={rows}>
-            {ls.map((l, i) => (
+            {shown.map((i) => [ls[i], i] as const).map(([l, i]) => (
               <div
                 class={'tl-layer' + (i === cur ? ' selected' : '') + (i === drop ? ' drop' : '')}
+                style={l.depth ? `padding-left:${3 + l.depth * 12}px` : undefined}
                 onPointerDown={(e) => startDrag(e, i)}
                 onClick={() => setLoc({ layer: i })}
                 onDblClick={() => setRenaming(i)}
                 onContextMenu={(e) => (setLoc({ layer: i }), showContext(e, layerMenu))}
               >
-                <span onDblClick={(e) => (e.stopPropagation(), askLayer(i))}><Icon name="layer" /></span>
+                {isFolder(l) && (
+                  <button class="tl-fold" aria-label={`${l.open === false ? 'Expand' : 'Collapse'} ${l.name}`} aria-expanded={l.open !== false} onClick={(e) => (e.stopPropagation(), patchLayer(i, { open: l.open === false }))}>
+                    {l.open === false ? '▸' : '▾'}
+                  </button>
+                )}
+                <span onDblClick={(e) => (e.stopPropagation(), askLayer(i))}><Icon name={isFolder(l) ? 'folder' : 'layer'} /></span>
                 {renaming === i ? (
                   <input
                     class="field tl-name"
@@ -173,14 +187,14 @@ export function Timeline() {
                 ) : (
                   <span class="tl-name">{l.name}</span>
                 )}
-                {i === cur && <span class="tl-pencil"><Icon name="pencil" /></span>}
-                <button class="tl-col" aria-label={`Show ${l.name}`} aria-pressed={l.visible} onClick={() => patchLayer(i, { visible: !l.visible })}>
+                {i === cur && !isFolder(l) && <span class="tl-pencil"><Icon name="pencil" /></span>}
+                <button class="tl-col" aria-label={`Show ${l.name}`} aria-pressed={l.visible} onClick={() => patchBlock(i, { visible: !l.visible })}>
                   {l.visible ? <i class="dot" /> : <b class="tl-x">×</b>}
                 </button>
-                <button class="tl-col" aria-label={`Lock ${l.name}`} aria-pressed={l.locked} onClick={() => patchLayer(i, { locked: !l.locked })}>
+                <button class="tl-col" aria-label={`Lock ${l.name}`} aria-pressed={l.locked} onClick={() => patchBlock(i, { locked: !l.locked })}>
                   {l.locked ? <Icon name="lock" /> : <i class="dot" />}
                 </button>
-                <button class="tl-col" aria-label={`Outline ${l.name}`} aria-pressed={l.outline} onClick={() => patchLayer(i, { outline: !l.outline })}>
+                <button class="tl-col" aria-label={`Outline ${l.name}`} aria-pressed={l.outline} onClick={() => patchBlock(i, { outline: !l.outline })}>
                   <i class="outline-box" style={`border-color:${l.color ?? '#4f80ff'};background:${l.outline ? 'none' : (l.color ?? '#4f80ff')}`} />
                 </button>
               </div>
@@ -189,7 +203,7 @@ export function Timeline() {
           <div class="tl-foot">
             <Btn icon="newLayer" label="Insert Layer" run={actions['Insert Layer']} />
             <Btn icon="guide" label="Add Motion Guide" />
-            <Btn icon="folder" label="Insert Layer Folder" />
+            <Btn icon="folder" label="Insert Layer Folder" run={actions['Layer Folder']} />
             <span class="spacer" />
             <Btn icon="trash" label="Delete Layer" run={ls.length > 1 ? actions['Delete Layer'] : undefined} />
           </div>
@@ -207,9 +221,9 @@ export function Timeline() {
                 ))}
                 <i class="playhead" style={`left:calc(${frame} * var(--fw))`} />
               </div>
-              {ls.map((l, i) => (
+              {shown.map((i) => [ls[i], i] as const).map(([l, i]) => (
                 <div
-                  class="tl-row"
+                  class={'tl-row' + (isFolder(l) ? ' folder' : '')}
                   onPointerDown={(e) => rowDown(e, i)}
                   onClick={(e) => (mouseDown ? (mouseDown = false) : pick(e, i))}
                   onContextMenu={(e) => (inRange(i, frameAt(e)) || pick(e, i), showContext(e, frameMenu))}

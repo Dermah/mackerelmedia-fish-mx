@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest'
 import { rectCmds } from './geom'
-import { emptyDoc, parseDoc, type Layer, type Loc, type Shape } from './model'
+import { emptyDoc, parseDoc, timelineOf, type Doc, type Layer, type Loc, type Shape } from './model'
 
 const at: Loc = { scene: 0, layer: 0, frame: 0 }
-import { addLayer, reverseFrames, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
+import { addFolder, blockEnd, folded, addLayer, reverseFrames, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
 
 const art = [{ type: 'shape' as const, id: 's', paths: [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 1, y: 1 }), fill: '#f00' }] }]
 const base: Layer = { ...emptyDoc().scenes[0].timeline.layers[0], keyframes: [{ index: 0, duration: 1, items: art }] }
@@ -115,4 +115,29 @@ test('reverse plays a range backwards', () => {
   const l = insertKeyframe(insertFrame(base, 9), 5, true) // art 0-4, blank 5-9
   const d = updateLayer(emptyDoc(), at, 0, () => l)
   expect(shape(reverseFrames(d, at, { l0: 0, l1: 0, f0: 0, f1: 9 }).scenes[0].timeline.layers[0])).toEqual([[0, 5, 0], [5, 5, 1]])
+})
+
+test('layer folders: add, move in and out, collapse, delete with contents', () => {
+  const at: Loc = { scene: 0, layer: 0, frame: 0 }
+  const names = (d: Doc) => timelineOf(d, at)!.layers.map((l) => '.'.repeat(l.depth ?? 0) + l.name)
+  let d = addLayer(addLayer(emptyDoc(), at, 0), at, 0) // Layer 3, Layer 2, Layer 1
+  d = addFolder(d, at, 0)
+  expect(names(d)).toEqual(['Folder 1', 'Layer 3', 'Layer 2', 'Layer 1'])
+  d = moveLayer(d, at, 2, 0) // Layer 2 onto the folder: inside it
+  d = moveLayer(d, at, 3, 0) // Layer 1 too, at the top of the folder
+  expect(names(d)).toEqual(['Folder 1', '.Layer 1', '.Layer 2', 'Layer 3'])
+  expect(blockEnd(timelineOf(d, at)!.layers, 0)).toBe(3)
+  d = addLayer(d, at, 2) // a new layer above Layer 2 lands in the folder
+  expect(names(d)).toEqual(['Folder 1', '.Layer 1', '.Layer 4', '.Layer 2', 'Layer 3'])
+  d = moveLayer(d, at, 0, 4) // the folder and its contents move below Layer 3
+  expect(names(d)).toEqual(['Layer 3', 'Folder 1', '.Layer 1', '.Layer 4', '.Layer 2'])
+  d = moveLayer(d, at, 4, 0) // Layer 2 out of the folder, above Layer 3
+  expect(names(d)).toEqual(['Layer 2', 'Layer 3', 'Folder 1', '.Layer 1', '.Layer 4'])
+  d = updateLayer(d, at, 2, (l) => ({ ...l, open: false }))
+  expect(timelineOf(d, at)!.layers.map((_, i, ls) => folded(ls, i))).toEqual([false, false, false, true, true])
+  d = updateLayer(d, at, 2, (l) => ({ ...l, keyframes: [{ index: 0, duration: 3, items: [] }] }))
+  expect(timelineOf(d, at)!.layers[2].keyframes).toEqual([]) // folders never hold frames
+  d = deleteLayer(d, at, 2)
+  expect(names(d)).toEqual(['Layer 2', 'Layer 3'])
+  expect(parseDoc(JSON.stringify(addFolder(d, at, 0))).scenes[0].timeline.layers[0].kind).toBe('folder')
 })
