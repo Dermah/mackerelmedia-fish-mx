@@ -1,3 +1,6 @@
+import { fonts } from '../core/text'
+
+export const textSizes = [8, 9, 10, 12, 14, 18, 24, 36, 48, 72, 96]
 // Menu bar contents. One item per line: "Label<tab>Shortcut", "-" is a separator,
 // a trailing ">" marks a submenu. Everything is disabled until a feature wires it up.
 const m = (title: string, items: string) => [title, items.trim().split('\n').map((s) => s.trim())] as const
@@ -209,5 +212,8 @@ export const submenus: Record<string, string[]> = {
     'Rotate 90° CW\tCtrl+Shift+9', 'Rotate 90° CCW\tCtrl+Shift+7', '-', 'Flip Vertical', 'Flip Horizontal', '-', 'Remove Transform',
   ],
   Arrange: ['Bring to Front\tCtrl+Shift+Up', 'Bring Forward\tCtrl+Up', 'Send Backward\tCtrl+Down', 'Send to Back\tCtrl+Shift+Down', '-', 'Lock\tCtrl+Alt+L', 'Unlock All\tCtrl+Alt+Shift+L'],
+  Font: fonts,
+  Size: textSizes.map(String),
+  Style: ['Plain\tCtrl+Shift+P', 'Bold\tCtrl+Shift+B', 'Italic\tCtrl+Shift+I'],
   Magnification: ['25%', '50%', '100%\tCtrl+1', '200%', '400%', '800%', '-', 'Show Frame\tCtrl+2', 'Show All\tCtrl+3'],
 }

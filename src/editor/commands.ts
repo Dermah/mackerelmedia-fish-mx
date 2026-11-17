@@ -1,16 +1,18 @@
 import { wouldNest, arrange, breakApart, convertToSymbol, copyItems, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
 import { viewCentre } from './Stage'
 import { showContext } from './MenuBar'
+import { textSizes } from './menus'
+import { fonts } from '../core/text'
 import { neighbours, smoothCmds, straightenCmds } from '../core/geom'
 import { finishPen, penBusy } from './stageTools'
 import { publish, testing } from './TestMovie'
 import { rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
-import { emptyDoc, getItems, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
+import { emptyDoc, getItems, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
 import { addLayer, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askDocument, askSymbol } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
-  tool, items, enterEdit, snapOn,
+  tool, items, enterEdit, snapOn, textStyle,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -135,6 +137,15 @@ export function swapSymbol(e?: MouseEvent) {
   showContext(at, names, Object.fromEntries(names.map((n, i) => [n, () => commit(retarget(committed.value, inst.id, syms[i].id))])))
 }
 
+// Text menu: applies to the selected text blocks, or else to the Text tool's settings for new text.
+const textSel = () => items.value.filter((i): i is Text => i.type === 'text' && selection.value.has(i.id))
+const textNow = () => textSel()[0] ?? textStyle.value
+const setText = (patch: Partial<Text>) => () => {
+  const picked = textSel()
+  if (!picked.length) return (textStyle.value = { ...textStyle.value, ...patch })
+  edit(baseItems.value.map((i) => (i.type === 'text' && selection.value.has(i.id) ? { ...i, ...patch } : i)))
+}
+
 const duplicate = () => selection.value.size && place(picked(), 10, 10)
 const nudge = (dx: number, dy: number) => selection.value.size && edit(transformSelection(baseItems.value, selection.value, translation(dx, dy)))
 
@@ -255,6 +266,11 @@ export const actions: Record<string, () => void> = {
   'Edit in Place': () => { const i = editable(); if (i) enterEdit(i) },
   'Edit All': () => exitEdit(parents.value.length),
   'Document...': askDocument,
+  ...Object.fromEntries(fonts.map((f) => [f, setText({ font: f })])),
+  ...Object.fromEntries(textSizes.map((n) => [String(n), setText({ size: n })])),
+  Plain: setText({ bold: false, italic: false }),
+  Bold: () => setText({ bold: !textNow().bold })(),
+  Italic: () => setText({ italic: !textNow().italic })(),
   'Duplicate Symbol...': () => duplicateSymbol(),
   'Swap Symbol...': () => swapSymbol(),
   'Zoom In': zoomBy(2),
@@ -311,6 +327,11 @@ export const checks: Record<string, () => boolean> = {
   Outlines: () => viewOutlines.value,
   'Hide Edges': () => hideEdges.value,
   'Snap to Objects': () => snapOn.value,
+  ...Object.fromEntries(fonts.map((f) => [f, () => textNow().font === f])),
+  ...Object.fromEntries(textSizes.map((n) => [String(n), () => textNow().size === n])),
+  Plain: () => !textNow().bold && !textNow().italic,
+  Bold: () => !!textNow().bold,
+  Italic: () => !!textNow().italic,
   'Hide Panels': () => hidePanels.value,
   Timeline: () => showTimeline.value && !hidePanels.value,
 }
@@ -336,6 +357,9 @@ addEventListener('keydown', (e) => {
     : ctrl && e.key === 'ArrowUp' ? actions[e.shiftKey ? 'Bring to Front' : 'Bring Forward']
     : ctrl && e.key === 'ArrowDown' ? actions[e.shiftKey ? 'Send to Back' : 'Send Backward']
     : ctrl && k === 'j' ? askDocument
+    : ctrl && e.shiftKey && k === 'p' ? actions.Plain
+    : ctrl && e.shiftKey && k === 'b' ? actions.Bold
+    : ctrl && e.shiftKey && k === 'i' ? actions.Italic
     : ctrl && e.shiftKey && e.code === 'Slash' ? actions['Snap to Objects']
     : ctrl && e.altKey && k === 't' ? () => (showTimeline.value = !showTimeline.value)
     : ctrl && (k === '=' || k === '+') ? actions['Zoom In']
