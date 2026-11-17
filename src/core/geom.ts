@@ -178,7 +178,7 @@ function starts(cmds: Cmd[]): (Point | null)[] {
     return c[0] === 'M' ? null : from
   })
 }
-function pointOn(from: Point, c: Cmd, t: number): Point {
+export function pointOn(from: Point, c: Cmd, t: number): Point {
   const u = 1 - t
   if (c[0] === 'Q') return { x: u * u * from.x + 2 * u * t * c[1] + t * t * c[3], y: u * u * from.y + 2 * u * t * c[2] + t * t * c[4] }
   if (c[0] === 'C')

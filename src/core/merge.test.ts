@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { bounds, lineCmds, ovalCmds, rectCmds } from './geom'
+import { bounds, lineCmds, moveVertex, ovalCmds, rectCmds } from './geom'
 import { connected, eraseArea, mergeAdd, regionAt } from './merge'
 import type { Path } from './model'
 
@@ -65,4 +65,14 @@ test('a marquee across a shape selects just the part inside it', async () => {
   expect(sel.some((p) => p.fill && Math.abs(bounds(p.cmds).x - 50) < 0.01)).toBe(true)
   expect(paths.filter((p) => p.fill).length).toBe(2)
   expect(sel.filter((p) => p.stroke).length).toBe(3) // right side whole, top and bottom halves
+})
+
+test('a bucket fill between separate lines follows a dragged corner', () => {
+  let tri: Path[] = []
+  for (const [a, b] of [[{ x: 0, y: 0 }, { x: 100, y: 0 }], [{ x: 100, y: 0 }, { x: 50, y: 80 }], [{ x: 50, y: 80 }, { x: 0, y: 0 }]])
+    tri = mergeAdd(tri, [{ id: String(tri.length), cmds: lineCmds(a, b), stroke }])
+  const area = regionAt(tri, { x: 50, y: 30 })!
+  expect(area.filter((c) => c[0] === 'L').length).toBe(3) // exactly the three sides
+  const moved = moveVertex([...tri, { id: 'f', cmds: area, fill: '#ff0000' }], { x: 50, y: 80 }, 0, 20)
+  expect(bounds(moved.find((p) => p.id === 'f')!.cmds).h).toBeCloseTo(100, 3)
 })

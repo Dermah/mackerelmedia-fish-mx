@@ -3,7 +3,7 @@
 // break at corners so each side can be selected on its own. Geometry comes from paper.js, used
 // only as a maths library here: the document stays plain Path objects.
 import paper from 'paper/dist/paper-core'
-import { brushCmds } from './geom'
+import { brushCmds, pointOn } from './geom'
 import { newId, type Cmd, type Path, type Point } from './model'
 import { isGradient, type Fill } from './fill'
 
@@ -201,7 +201,53 @@ export function regionAt(list: Path[], pt: Point): Cmd[] | null {
     .sort((a, b) => a.bounds.area - b.bounds.area)[0]
   // the piece touching the outer box is outside every line
   if (!hit || hit.bounds.width >= box.width - 1e-3) return null
-  return toCmds(hit)
+  return traced(list, hit) ?? toCmds(hit)
+}
+
+/**
+ * Rebuilds a bucket-filled area from the very line segments around it, so the fill's corners and
+ * edges match the lines exactly and follow them when a corner is dragged or a line bent.
+ * Null if the edges don't join up into loops (then the slightly inset area is used as it is).
+ */
+function traced(list: Path[], hit: Item): Cmd[] | null {
+  const near = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 0.05
+  const inside = (p: Point) => hit.contains(new paper.Point(p.x, p.y))
+  type Seg = { s: Point; e: Point; c: Cmd }
+  const segs: Seg[] = []
+  for (const l of list) {
+    if (!l.stroke) continue
+    let at: Point | null = null, sub: Point | null = null
+    for (const c0 of l.cmds) {
+      if (c0[0] === 'M') { at = sub = { x: c0[1], y: c0[2] }; continue }
+      const c: Cmd = c0[0] === 'Z' ? ['L', sub!.x, sub!.y] : c0
+      const s = at!, e = { x: c[c.length - 2] as number, y: c[c.length - 1] as number }
+      at = e
+      if (near(s, e)) continue
+      // on the boundary when exactly one side of its middle is in the area (a dangling line has the area on both sides)
+      const m = pointOn(s, c, 0.5), a = pointOn(s, c, 0.49), b = pointOn(s, c, 0.51)
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+      const n = { x: (-(b.y - a.y) / len) * 0.3, y: ((b.x - a.x) / len) * 0.3 }
+      if (inside({ x: m.x + n.x, y: m.y + n.y }) !== inside({ x: m.x - n.x, y: m.y - n.y })) segs.push({ s, e, c })
+    }
+  }
+  const out: Cmd[] = []
+  const rev = (g: Seg): Cmd => (g.c[0] === 'C' ? ['C', g.c[3], g.c[4], g.c[1], g.c[2], g.s.x, g.s.y] : g.c[0] === 'Q' ? ['Q', g.c[1], g.c[2], g.s.x, g.s.y] : ['L', g.s.x, g.s.y])
+  while (segs.length) {
+    const first = segs.shift()!
+    out.push(['M', first.s.x, first.s.y], first.c)
+    let at = first.e
+    while (!near(at, first.s)) {
+      const i = segs.findIndex((g) => near(g.s, at) || near(g.e, at))
+      if (i < 0) return null
+      const [g] = segs.splice(i, 1)
+      out.push(near(g.s, at) ? g.c : rev(g))
+      at = near(g.s, at) ? g.e : g.s
+    }
+    out.push(['Z'])
+  }
+  // guard against picking up the wrong edges: the traced area must match what was found
+  const got = Math.abs((toPaper(out) as paper.PathItem & { area: number }).area), want = Math.abs((hit as paper.PathItem & { area: number }).area)
+  return out.length && Math.abs(got - want) < want * 0.05 + 1 ? out : null
 }
 
 /** Raw paths connected to `id` through shared end points or a shared border (double-click select). */

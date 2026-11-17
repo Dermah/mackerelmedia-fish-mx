@@ -231,7 +231,8 @@ const paintBucket: StageTool = {
     if (h?.part === 'fill') return editPaths(list.map((p) => (p.id === h.path.id ? { ...p, fill: fillFor(color, p.cmds) } : p)), true)
     if (h) return
     const area = regionAt(list, e.pt)
-    if (area) editPaths(mergeAdd(list, [{ id: newId(), cmds: area, fill: fillFor(color, area) }]), true)
+    // empty space between lines: nothing to cut (merging would erase the lines on its edge); drawn first, under them
+    if (area) editPaths([{ id: newId(), cmds: area, fill: fillFor(color, area) }, ...list], true)
   },
 }
 
