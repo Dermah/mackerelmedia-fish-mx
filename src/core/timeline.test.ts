@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest'
 import { rectCmds } from './geom'
-import { emptyDoc, parseDoc, type Layer } from './model'
-import { addLayer, clearKeyframe, deleteLayer, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, sceneLength, updateLayer } from './timeline'
+import { emptyDoc, parseDoc, type Layer, type Loc, type Shape } from './model'
+
+const at: Loc = { scene: 0, layer: 0, frame: 0 }
+import { addLayer, clearKeyframe, deleteLayer, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
 
 const art = [{ type: 'shape' as const, id: 's', paths: [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 1, y: 1 }), fill: '#f00' }] }]
 const base: Layer = { ...emptyDoc().scenes[0].timeline.layers[0], keyframes: [{ index: 0, duration: 1, items: art }] }
@@ -25,8 +27,8 @@ test('insertKeyframe copies artwork with new ids (F6) or starts blank (F7)', () 
   const l = insertFrame(base, 9)
   const f6 = insertKeyframe(l, 4, false)
   expect(shape(f6)).toEqual([[0, 4, 1], [4, 6, 1]])
-  expect(f6.keyframes[1].items[0].paths[0].id).not.toBe('p')
-  expect(f6.keyframes[1].items[0].paths[0].cmds).toBe(art[0].paths[0].cmds)
+  expect((f6.keyframes[1].items[0] as Shape).paths[0].id).not.toBe('p')
+  expect((f6.keyframes[1].items[0] as Shape).paths[0].cmds).toBe(art[0].paths[0].cmds)
   expect(shape(insertKeyframe(l, 4, true))).toEqual([[0, 4, 1], [4, 6, 0]])
   expect(insertKeyframe(f6, 4, true)).toBe(f6) // already a keyframe
   expect(shape(insertKeyframe(base, 5, false))).toEqual([[0, 5, 1], [5, 1, 1]]) // past the end
@@ -42,32 +44,32 @@ test('clearKeyframe merges into the previous span; the first keyframe is emptied
 })
 
 test('layers: add, delete, move', () => {
-  let d = updateLayer(emptyDoc(), 0, 0, (l) => insertFrame(l, 4))
-  d = addLayer(d, 0, 0)
+  let d = updateLayer(emptyDoc(), at, 0, (l) => insertFrame(l, 4))
+  d = addLayer(d, at, 0)
   const names = () => d.scenes[0].timeline.layers.map((l) => l.name)
   expect(names()).toEqual(['Layer 2', 'Layer 1'])
   expect(layerLength(d.scenes[0].timeline.layers[0])).toBe(5) // new layer spans the scene
-  expect(sceneLength(d, 0)).toBe(5)
-  d = moveLayer(d, 0, 0, 1)
+  expect(timelineLength(d.scenes[0].timeline)).toBe(5)
+  d = moveLayer(d, at, 0, 1)
   expect(names()).toEqual(['Layer 1', 'Layer 2'])
-  d = addLayer(d, 0, 1)
+  d = addLayer(d, at, 1)
   expect(names()).toEqual(['Layer 1', 'Layer 3', 'Layer 2'])
-  d = deleteLayer(deleteLayer(d, 0, 0), 0, 0)
+  d = deleteLayer(deleteLayer(d, at, 0), at, 0)
   expect(names()).toEqual(['Layer 2'])
-  expect(deleteLayer(d, 0, 0)).toBe(d) // never deletes the last layer
+  expect(deleteLayer(d, at, 0)).toBe(d) // never deletes the last layer
   expect(parseDoc(JSON.stringify(d))).toEqual(d)
 })
 
 test('parseDoc rejects keyframes that are not contiguous', () => {
-  const d = updateLayer(emptyDoc(), 0, 0, (l) => insertKeyframe(l, 3, true))
+  const d = updateLayer(emptyDoc(), at, 0, (l) => insertKeyframe(l, 3, true))
   expect(() => parseDoc(JSON.stringify(d).replace('"index":3', '"index":4'))).toThrow(/keyframe/)
 })
 
 test('moveFrame moves a keyframe, and copies an ordinary frame into a new keyframe', () => {
   const l = insertKeyframe(insertFrame(base, 9), 4, true) // [0,4 art] [4,6 blank]
-  const d = addLayer(updateLayer(emptyDoc(), 0, 0, () => l), 0, 1) // layer 0 = l, layer 1 = empty, 10 frames
+  const d = addLayer(updateLayer(emptyDoc(), at, 0, () => l), at, 1) // layer 0 = l, layer 1 = empty, 10 frames
   const on = (doc: typeof d, i: number) => doc.scenes[0].timeline.layers[i]
-  const same = (from: number, to: number) => on(moveFrame(d, 0, 0, from, 0, to), 0)
+  const same = (from: number, to: number) => on(moveFrame(d, at, 0, from, 0, to), 0)
   // keyframe 4 (blank) dragged to 7: frames 4-6 rejoin the first span
   expect(shape(same(4, 7))).toEqual([[0, 7, 1], [7, 3, 0]])
   // first keyframe dragged to 2: a blank keyframe stays behind at 0
@@ -75,21 +77,21 @@ test('moveFrame moves a keyframe, and copies an ordinary frame into a new keyfra
   expect(same(0, 2).keyframes[1].items).toBe(art) // moved, not copied
   // ordinary frame 2 dragged onto keyframe 4: its artwork is copied there, source untouched
   expect(shape(same(2, 4))).toEqual([[0, 4, 1], [4, 6, 1]])
-  expect(same(2, 4).keyframes[1].items[0].paths[0].id).not.toBe('p')
+  expect((same(2, 4).keyframes[1].items[0] as Shape).paths[0].id).not.toBe('p')
   // dragged past the end: the layer grows to reach it
   expect(shape(same(4, 12))).toEqual([[0, 12, 1], [12, 1, 0]])
-  expect(moveFrame(d, 0, 0, 3, 0, 3)).toBe(d)
-  expect(moveFrame(d, 0, 0, 50, 0, 3)).toBe(d)
+  expect(moveFrame(d, at, 0, 3, 0, 3)).toBe(d)
+  expect(moveFrame(d, at, 0, 50, 0, 3)).toBe(d)
 
   // to another layer: the first keyframe leaves a blank behind and lands on layer 1
-  const across = moveFrame(d, 0, 0, 0, 1, 3)
+  const across = moveFrame(d, at, 0, 0, 1, 3)
   expect(shape(on(across, 0))).toEqual([[0, 4, 0], [4, 6, 0]])
   expect(shape(on(across, 1))).toEqual([[0, 3, 0], [3, 7, 1]])
   // an ordinary frame copied to another layer leaves its own layer unchanged
-  const copy = moveFrame(d, 0, 0, 2, 1, 2)
+  const copy = moveFrame(d, at, 0, 2, 1, 2)
   expect(on(copy, 0)).toBe(l)
   expect(shape(on(copy, 1))).toEqual([[0, 2, 0], [2, 8, 1]])
   // locked or missing target layers refuse the drop
-  expect(moveFrame(updateLayer(d, 0, 1, (x) => ({ ...x, locked: true })), 0, 0, 0, 1, 3).scenes[0].timeline.layers[1].keyframes).toHaveLength(1)
-  expect(moveFrame(d, 0, 0, 0, 5, 3)).toBe(d)
+  expect(moveFrame(updateLayer(d, at, 1, (x) => ({ ...x, locked: true })), at, 0, 0, 1, 3).scenes[0].timeline.layers[1].keyframes).toHaveLength(1)
+  expect(moveFrame(d, at, 0, 0, 5, 3)).toBe(d)
 })

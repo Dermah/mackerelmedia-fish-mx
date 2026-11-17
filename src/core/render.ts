@@ -1,4 +1,5 @@
-import { keyframeAt, type Cmd, type Doc, type Path } from './model'
+import { keyframeAt, type Cmd, type Doc, type Instance, type Item, type Path, type Sym, type Timeline } from './model'
+import { timelineLength } from './timeline'
 
 // Paths are immutable, so a built Path2D can be cached against the command array.
 const cache = new WeakMap<Cmd[], Path2D>()
@@ -23,8 +24,9 @@ export function path2d(cmds: Cmd[]): Path2D {
 export function drawPath(ctx: CanvasRenderingContext2D, path: Path, outline?: string) {
   const p = path2d(path.cmds)
   if (outline) {
+    const t = ctx.getTransform()
     ctx.strokeStyle = outline
-    ctx.lineWidth = 1 / ctx.getTransform().a
+    ctx.lineWidth = 1 / Math.sqrt(Math.abs(t.a * t.d - t.b * t.c) || 1)
     ctx.stroke(p)
     return
   }
@@ -41,26 +43,54 @@ export function drawPath(ctx: CanvasRenderingContext2D, path: Path, outline?: st
 }
 
 export type DrawOptions = {
-  /** Draw these paths offset without changing them, so a drag reuses the same cached Path2D every frame. */
+  /** Draw these paths and items offset without changing them, so a drag reuses the same cached Path2D every frame. */
   moved?: { ids: Set<string>; x: number; y: number } | null
   /** Draw every layer as outlines (onion skin outlines), not just layers in outline mode. */
   outline?: boolean
+  /** Outline colour inherited from the layer being drawn. */
+  color?: string
 }
 
-/** Draws one frame of a scene in document coordinates; the caller sets the transform. */
-export function drawFrame(ctx: CanvasRenderingContext2D, doc: Doc, scene: number, frame: number, { moved, outline }: DrawOptions = {}) {
-  const layers = doc.scenes[scene].timeline.layers
-  for (let i = layers.length - 1; i >= 0; i--) {
-    const layer = layers[i]
-    if (!layer.visible) continue
-    const color = outline || layer.outline ? (layer.color ?? '#4f80ff') : undefined
-    for (const item of keyframeAt(layer, frame)?.items ?? [])
-      for (const p of item.paths) {
-        if (moved?.ids.has(p.id)) {
-          ctx.translate(moved.x, moved.y)
-          drawPath(ctx, p, color)
-          ctx.translate(-moved.x, -moved.y)
-        } else drawPath(ctx, p, color)
+/** Which frame of a symbol an instance shows when its parent keyframe has been showing for `local` frames. */
+export const symbolFrame = (sym: Sym, inst: Instance, local: number) =>
+  // Graphics play in step with their parent; movie clips sit on their first frame in the editor.
+  sym.kind === 'graphic' ? ((inst.firstFrame ?? 0) + local) % Math.max(1, timelineLength(sym.timeline)) : 0
+
+/** Draws a container's items. `local` is how many frames the enclosing keyframe has been showing. */
+export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[], opts: DrawOptions = {}, local = 0, depth = 0) {
+  const { moved } = opts
+  const shifted = (id: string, draw: () => void) => {
+    if (!moved?.ids.has(id)) return draw()
+    ctx.translate(moved.x, moved.y)
+    draw()
+    ctx.translate(-moved.x, -moved.y)
+  }
+  for (const item of items) {
+    if (item.type === 'shape') {
+      for (const p of item.paths) shifted(p.id, () => drawPath(ctx, p, opts.color))
+      continue
+    }
+    shifted(item.id, () => {
+      ctx.save()
+      ctx.transform(...item.matrix)
+      if (item.type === 'group') drawItems(ctx, doc, item.items, opts, local, depth + 1)
+      else {
+        const sym = doc.library[item.symbolId]
+        // depth guard: a damaged file could have a symbol that contains itself
+        if (sym && depth < 12) drawTimeline(ctx, doc, sym.timeline, symbolFrame(sym, item, local), opts, depth + 1)
       }
+      ctx.restore()
+    })
+  }
+}
+
+/** Draws one frame of a timeline in its own coordinates; the caller sets the transform. */
+export function drawTimeline(ctx: CanvasRenderingContext2D, doc: Doc, timeline: Timeline, frame: number, opts: DrawOptions = {}, depth = 0) {
+  for (let i = timeline.layers.length - 1; i >= 0; i--) {
+    const layer = timeline.layers[i]
+    const k = layer.visible && keyframeAt(layer, frame)
+    if (!k) continue
+    const color = opts.outline || layer.outline ? (layer.color ?? '#4f80ff') : opts.color
+    drawItems(ctx, doc, k.items, { ...opts, color }, frame - k.index, depth)
   }
 }

@@ -1,4 +1,5 @@
 // The document model: plain JSON, immutable, saved as a .fish file.
+import type { Matrix } from './matrix'
 
 export type Point = { x: number; y: number }
 export type Rect = { x: number; y: number; w: number; h: number }
@@ -17,7 +18,14 @@ export type Path = { id: string; cmds: Cmd[]; fill?: string; stroke?: Stroke }
 // Raw drawing on a keyframe. Fills and outlines are separate paths, as in Flash,
 // so a fill can be selected and dragged away from its outline.
 export type Shape = { type: 'shape'; id: string; paths: Path[] }
-export type Item = Shape // grows: Instance | Group | Text | Bitmap
+/** Items held together and transformed as one; its contents are in the group's own coordinates. */
+export type Group = { type: 'group'; id: string; matrix: Matrix; items: Item[] }
+/** A placed copy of a library symbol. Graphic instances play in step with their parent timeline. */
+export type Instance = { type: 'instance'; id: string; symbolId: string; matrix: Matrix; firstFrame?: number }
+export type Item = Shape | Group | Instance // grows: Text | Bitmap
+
+export type SymbolKind = 'graphic' | 'movieclip' | 'button'
+export type Sym = { id: string; name: string; kind: SymbolKind; timeline: Timeline }
 
 export type Keyframe = { index: number; duration: number; items: Item[] }
 export type Layer = {
@@ -37,14 +45,27 @@ export type Doc = {
   height: number
   fps: number
   background: string
-  library: Record<string, never> // grows: symbols, bitmaps, sounds
+  library: Record<string, Sym> // grows: bitmaps, sounds
   scenes: Scene[]
 }
 
-/** Where editing happens: a frame of a layer of a scene. */
-export type Loc = { scene: number; layer: number; frame: number }
+/**
+ * Where editing happens: a frame of a layer of a timeline. The timeline is a scene's, or a
+ * symbol's when `symbol` is set (edit in place). `groups` descends into nested groups on that
+ * keyframe. `matrix` maps the container's coordinates to the stage, for drawing it in place.
+ */
+export type Loc = { scene: number; layer: number; frame: number; symbol?: string; groups?: string[]; matrix?: Matrix; isolated?: boolean }
 
 export const newId = () => Math.random().toString(36).slice(2, 10)
+
+export const newLayer = (name: string, duration = 1, items: Item[] = []): Layer => ({
+  name,
+  visible: true,
+  locked: false,
+  outline: false,
+  kind: 'normal',
+  keyframes: [{ index: 0, duration, items }],
+})
 
 export const emptyDoc = (): Doc => ({
   version: 1,
@@ -53,42 +74,53 @@ export const emptyDoc = (): Doc => ({
   fps: 12,
   background: '#ffffff',
   library: {},
-  scenes: [
-    {
-      name: 'Scene 1',
-      timeline: {
-        layers: [
-          { name: 'Layer 1', visible: true, locked: false, outline: false, kind: 'normal', keyframes: [{ index: 0, duration: 1, items: [] }] },
-        ],
-      },
-    },
-  ],
+  scenes: [{ name: 'Scene 1', timeline: { layers: [newLayer('Layer 1')] } }],
 })
 
-export const keyframeAt = (layer: Layer, frame: number) =>
-  layer.keyframes.find((k) => frame >= k.index && frame < k.index + k.duration)
+export const keyframeAt = (layer: Layer | undefined, frame: number) =>
+  layer?.keyframes.find((k) => frame >= k.index && frame < k.index + k.duration)
 
-/** The raw-drawing paths on the keyframe at `loc` (empty if none). */
-export function getPaths(doc: Doc, loc: Loc): Path[] {
-  const kf = keyframeAt(doc.scenes[loc.scene].timeline.layers[loc.layer], loc.frame)
-  return kf?.items.find((i) => i.type === 'shape')?.paths ?? []
+export const timelineOf = (doc: Doc, at: Loc): Timeline | undefined =>
+  at.symbol ? doc.library[at.symbol]?.timeline : doc.scenes[at.scene]?.timeline
+
+export function setTimeline(doc: Doc, at: Loc, timeline: Timeline): Doc {
+  if (at.symbol) return { ...doc, library: { ...doc.library, [at.symbol]: { ...doc.library[at.symbol], timeline } } }
+  return { ...doc, scenes: doc.scenes.map((s, i) => (i === at.scene ? { ...s, timeline } : s)) }
 }
+
+/** The items of the container being edited, or undefined if it no longer exists. */
+export function getItems(doc: Doc, loc: Loc): Item[] | undefined {
+  let items = keyframeAt(timelineOf(doc, loc)?.layers[loc.layer], loc.frame)?.items
+  for (const id of loc.groups ?? []) {
+    const g = items?.find((i) => i.id === id)
+    items = g?.type === 'group' ? g.items : undefined
+  }
+  return items
+}
+
+/** Returns a new document with the items of the container at `loc` replaced. */
+export function setItems(doc: Doc, loc: Loc, items: Item[]): Doc {
+  const timeline = timelineOf(doc, loc)
+  const layer = timeline?.layers[loc.layer]
+  const kf = keyframeAt(layer, loc.frame)
+  if (!timeline || !layer || !kf || !getItems(doc, loc)) return doc
+  const rebuild = (list: Item[], groups: string[]): Item[] =>
+    groups.length ? list.map((i) => (i.id === groups[0] && i.type === 'group' ? { ...i, items: rebuild(i.items, groups.slice(1)) } : i)) : items
+  const keyframes = layer.keyframes.map((k) => (k === kf ? { ...kf, items: rebuild(kf.items, loc.groups ?? []) } : k))
+  return setTimeline(doc, loc, { layers: timeline.layers.map((l) => (l === layer ? { ...layer, keyframes } : l)) })
+}
+
+const isShape = (i: Item): i is Shape => i.type === 'shape'
+
+/** The raw-drawing paths in the container at `loc` (empty if none). */
+export const getPaths = (doc: Doc, loc: Loc): Path[] => getItems(doc, loc)?.find(isShape)?.paths ?? []
 
 /** Returns a new document with the raw-drawing paths at `loc` replaced. */
 export function setPaths(doc: Doc, loc: Loc, paths: Path[]): Doc {
-  const scene = doc.scenes[loc.scene]
-  const layer = scene.timeline.layers[loc.layer]
-  const kf = keyframeAt(layer, loc.frame)
-  if (!kf) return doc
-  const shape = kf.items.find((i) => i.type === 'shape')
-  // Raw drawing always sits beneath the other items on a keyframe, as in Flash.
-  const items: Item[] = shape
-    ? kf.items.map((i) => (i === shape ? { ...shape, paths } : i))
-    : [{ type: 'shape', id: newId(), paths }, ...kf.items]
-  const keyframes = layer.keyframes.map((k) => (k === kf ? { ...kf, items } : k))
-  const layers = scene.timeline.layers.map((l) => (l === layer ? { ...layer, keyframes } : l))
-  const scenes = doc.scenes.map((s) => (s === scene ? { ...scene, timeline: { layers } } : s))
-  return { ...doc, scenes }
+  const items = getItems(doc, loc)
+  if (!items) return doc
+  // Raw drawing always sits beneath the other items in a container, as in Flash.
+  return setItems(doc, loc, items.some(isShape) ? items.map((i) => (isShape(i) ? { ...i, paths } : i)) : [{ type: 'shape', id: newId(), paths }, ...items])
 }
 
 const arity: Record<string, number> = { M: 3, L: 3, Q: 5, C: 7, Z: 1 }
@@ -109,28 +141,46 @@ export function parseDoc(text: string): Doc {
   if (d?.version !== 1) bad('unsupported version')
   if (!(d.width > 0) || !(d.height > 0) || !(d.fps > 0) || !num(d.width + d.height + d.fps)) bad('bad document size or frame rate')
   if (typeof d.background !== 'string' || !/^#[0-9a-f]{6}$/i.test(d.background)) bad('bad background colour')
-  if (!list(d.scenes, 'no scenes').length) bad('no scenes')
-  for (const s of d.scenes) {
-    if (!list(s?.timeline?.layers, 'scene without layers').length) bad('scene without layers')
-    for (const l of s.timeline.layers) {
+  const library = d.library && typeof d.library === 'object' && !Array.isArray(d.library) ? d.library : bad('bad library')
+
+  const checkItems = (items: unknown, depth: number) => {
+    if (depth > 32) bad('groups nested too deeply')
+    for (const item of list(items, 'bad keyframe')) {
+      if (typeof item?.id !== 'string') bad('bad item')
+      if (item.type === 'shape') {
+        for (const p of list(item.paths, 'bad shape')) {
+          if (typeof p?.id !== 'string') bad('bad path')
+          for (const c of list(p.cmds, 'bad path')) if (!Array.isArray(c) || arity[c[0]] !== c.length || !c.slice(1).every(num)) bad('bad path command')
+          if (p.fill !== undefined && typeof p.fill !== 'string') bad('bad fill')
+          if (p.stroke !== undefined && (typeof p.stroke?.color !== 'string' || !(p.stroke.width > 0))) bad('bad stroke')
+        }
+        continue
+      }
+      if (!Array.isArray(item.matrix) || item.matrix.length !== 6 || !item.matrix.every(num)) bad('bad transform')
+      if (item.type === 'group') checkItems(item.items, depth + 1)
+      else if (item.type === 'instance') {
+        if (!Object.hasOwn(library, item.symbolId)) bad('instance of a missing symbol')
+      } else bad('unknown item type')
+    }
+  }
+  const checkTimeline = (t: any, why: string) => {
+    if (!list(t?.layers, why).length) bad(why)
+    for (const l of t.layers) {
       if (typeof l?.name !== 'string') bad('bad layer')
       let next = 0
       for (const k of list(l.keyframes, 'layer without keyframes')) {
         // keyframes must be contiguous spans from frame 0; the timeline operations rely on it
         if (k?.index !== next || !Number.isInteger(k.duration) || k.duration < 1) bad('bad keyframe')
         next += k.duration
-        for (const item of list(k.items, 'bad keyframe')) {
-          if (item?.type !== 'shape') bad('unknown item type')
-          for (const p of list(item.paths, 'bad shape')) {
-            if (typeof p?.id !== 'string') bad('bad path')
-            for (const c of list(p.cmds, 'bad path'))
-              if (!Array.isArray(c) || arity[c[0]] !== c.length || !c.slice(1).every(num)) bad('bad path command')
-            if (p.fill !== undefined && typeof p.fill !== 'string') bad('bad fill')
-            if (p.stroke !== undefined && (typeof p.stroke?.color !== 'string' || !(p.stroke.width > 0))) bad('bad stroke')
-          }
-        }
+        checkItems(k.items, 0)
       }
     }
+  }
+  if (!list(d.scenes, 'no scenes').length) bad('no scenes')
+  for (const s of d.scenes) checkTimeline(s?.timeline, 'scene without layers')
+  for (const [id, sym] of Object.entries<any>(library)) {
+    if (sym?.id !== id || typeof sym.name !== 'string' || !['graphic', 'movieclip', 'button'].includes(sym.kind)) bad('bad symbol')
+    checkTimeline(sym.timeline, 'symbol without layers')
   }
   return d
 }

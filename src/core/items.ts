@@ -1,0 +1,130 @@
+import { bounds, union } from './geom'
+import { identity, multiply, scaleOf, transformCmds, transformRect, translation, type Matrix } from './matrix'
+import { getItems, keyframeAt, newId, newLayer, setItems, type Doc, type Group, type Instance, type Item, type Loc, type Path, type Rect, type Shape, type SymbolKind, type Timeline } from './model'
+
+// Operations on the items in one container (a keyframe or a group). A selection is a set of
+// ids: raw paths and whole items (groups, instances) can be selected together.
+
+const isShape = (i: Item): i is Shape => i.type === 'shape'
+export const hasArt = (items: Item[]) => items.some((i) => !isShape(i) || i.paths.length > 0)
+
+const copyItem = (i: Item): Item =>
+  isShape(i) ? { ...i, id: newId(), paths: i.paths.map((p) => ({ ...p, id: newId() })) }
+  : i.type === 'group' ? { ...i, id: newId(), items: i.items.map(copyItem) }
+  : { ...i, id: newId() }
+/** Deep copy with fresh ids, so the copy can be selected and edited independently. */
+export const copyItems = (items: Item[]): Item[] => items.map(copyItem)
+
+/** Rewrites the selected paths and items; returning null from a callback deletes that one. */
+export function mapSelection(
+  items: Item[],
+  sel: Set<string>,
+  onPath: (p: Path) => Path | null,
+  onItem: (i: Group | Instance) => Item | null,
+): Item[] {
+  return items.flatMap((i): Item[] => {
+    if (isShape(i)) return [{ ...i, paths: i.paths.flatMap((p) => (sel.has(p.id) ? (onPath(p) ?? []) : [p])) }]
+    if (!sel.has(i.id)) return [i]
+    const out = onItem(i)
+    return out ? [out] : []
+  })
+}
+
+export const transformSelection = (items: Item[], sel: Set<string>, m: Matrix) =>
+  mapSelection(items, sel, (p) => ({ ...p, cmds: transformCmds(p.cmds, m) }), (i) => ({ ...i, matrix: multiply(m, i.matrix) }))
+export const deleteSelection = (items: Item[], sel: Set<string>) => mapSelection(items, sel, () => null, () => null)
+
+const unite = (rects: (Rect | null)[]) => rects.filter((r): r is Rect => !!r).reduce<Rect | null>((a, b) => (a ? union(a, b) : b), null)
+const timelineItems = (t: Timeline, frame: number) => [...t.layers].reverse().flatMap((l) => keyframeAt(l, frame)?.items ?? [])
+
+/** Bounding box of an item in its container's coordinates (first frame, for symbols). Null if empty. */
+export function itemBounds(doc: Doc, item: Item, depth = 0): Rect | null {
+  if (isShape(item)) return unite(item.paths.map((p) => bounds(p.cmds)))
+  const sym = item.type === 'instance' ? doc.library[item.symbolId] : null
+  const inner = item.type === 'group' ? item.items : sym && depth < 12 ? timelineItems(sym.timeline, 0) : []
+  const box = unite(inner.map((i) => itemBounds(doc, i, depth + 1)))
+  return box && transformRect(box, item.matrix)
+}
+
+export const selectionBounds = (doc: Doc, items: Item[], sel: Set<string>): Rect | null =>
+  unite(items.flatMap((i) => (isShape(i) ? i.paths.filter((p) => sel.has(p.id)).map((p) => bounds(p.cmds)) : sel.has(i.id) ? [itemBounds(doc, i)] : [])))
+
+/** Wraps the selection in a new group on top of the container. Null if nothing is selected. */
+export function groupSelection(items: Item[], sel: Set<string>): { items: Item[]; group: Group } | null {
+  const paths = items.find(isShape)?.paths.filter((p) => sel.has(p.id)) ?? []
+  const picked = items.filter((i) => !isShape(i) && sel.has(i.id))
+  if (!paths.length && !picked.length) return null
+  const shape: Item[] = paths.length ? [{ type: 'shape', id: newId(), paths }] : []
+  const group: Group = { type: 'group', id: newId(), matrix: identity, items: [...shape, ...picked] }
+  return { items: [...deleteSelection(items, sel), group], group }
+}
+
+/**
+ * Releases the contents of the selected groups (and instances, for Break Apart) into the
+ * container, with their transform baked in. Returns the ids to select afterwards.
+ */
+export function breakApart(doc: Doc, items: Item[], sel: Set<string>, instances: boolean): { items: Item[]; released: Set<string> } {
+  const released = new Set<string>()
+  const paths: Path[] = []
+  const rest: Item[] = []
+  for (const item of items) {
+    if (isShape(item)) continue
+    const sym = item.type === 'instance' && instances ? doc.library[item.symbolId] : null
+    const inner = !sel.has(item.id) ? null : item.type === 'group' ? item.items : sym ? copyItems(timelineItems(sym.timeline, 0)) : null
+    if (!inner) {
+      rest.push(item)
+      continue
+    }
+    for (const child of inner) {
+      if (isShape(child)) {
+        for (const p of child.paths) {
+          const stroke = p.stroke && { ...p.stroke, width: p.stroke.width * scaleOf(item.matrix) }
+          paths.push({ ...p, cmds: transformCmds(p.cmds, item.matrix), stroke })
+          released.add(p.id)
+        }
+      } else {
+        rest.push({ ...child, matrix: multiply(item.matrix, child.matrix) })
+        released.add(child.id)
+      }
+    }
+  }
+  const shape = items.find(isShape)
+  const raw: Item[] = shape || paths.length ? [{ type: 'shape', id: shape?.id ?? newId(), paths: [...(shape?.paths ?? []), ...paths] }] : []
+  return { items: [...raw, ...rest], released }
+}
+
+/** Convert to Symbol: moves the selection into a new library symbol and leaves an instance in its place. */
+export function convertToSymbol(doc: Doc, loc: Loc, sel: Set<string>, name: string, kind: SymbolKind): { doc: Doc; instance: Instance } | null {
+  const grouped = groupSelection(getItems(doc, loc) ?? [], sel)
+  const box = grouped && itemBounds(doc, grouped.group)
+  if (!grouped || !box) return null
+  // The symbol's registration point is the top-left of the selection.
+  const toSymbol = translation(-box.x, -box.y)
+  const content = transformSelection(grouped.group.items, new Set(grouped.group.items.flatMap((i) => (isShape(i) ? i.paths.map((p) => p.id) : [i.id]))), toSymbol)
+  const id = newId()
+  const instance: Instance = { type: 'instance', id: newId(), symbolId: id, matrix: translation(box.x, box.y) }
+  const library = { ...doc.library, [id]: { id, name, kind, timeline: { layers: [newLayer('Layer 1', 1, content)] } } }
+  return { doc: setItems({ ...doc, library }, loc, [...grouped.items.slice(0, -1), instance]), instance }
+}
+
+const eachInstance = (items: Item[], fn: (i: Instance) => void): void =>
+  items.forEach((i) => (i.type === 'instance' ? fn(i) : i.type === 'group' ? eachInstance(i.items, fn) : undefined))
+const instancesIn = (t: Timeline) => {
+  const out: Instance[] = []
+  for (const l of t.layers) for (const k of l.keyframes) eachInstance(k.items, (i) => out.push(i))
+  return out
+}
+
+/** How many instances of a symbol exist anywhere in the document. */
+export const symbolUses = (doc: Doc, id: string) =>
+  [...doc.scenes.map((s) => s.timeline), ...Object.values(doc.library).map((s) => s.timeline)]
+    .flatMap(instancesIn)
+    .filter((i) => i.symbolId === id).length
+
+/** Whether placing symbol `id` inside symbol `inside` would make a symbol contain itself. */
+export function wouldNest(doc: Doc, id: string, inside: string | undefined, depth = 0): boolean {
+  if (!inside) return false
+  if (id === inside) return true
+  const sym = doc.library[id]
+  return !!sym && depth < 32 && instancesIn(sym.timeline).some((i) => wouldNest(doc, i.symbolId, inside, depth + 1))
+}
