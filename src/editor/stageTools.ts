@@ -4,7 +4,7 @@ import { itemBounds, selectionBounds, transformSelection } from '../core/items'
 import { apply, invert, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
 import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect, type Text } from '../core/model'
 import { textSize } from '../core/text'
-import { fillFor } from '../core/fill'
+import { fillFor, isGradient, type Gradient } from '../core/fill'
 import { path2d } from '../core/render'
 import {
   baseItems, basePaths, brushSize, coarse, eraserSize, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
@@ -356,6 +356,43 @@ effect(() => {
   if (tool.value !== 'text' && tool.value !== 'arrow' && textEdit.peek()) finishText()
 })
 
+// Fill Transform: click a gradient fill, then drag its centre to move the gradient, the round
+// handle to turn and stretch it, and (radial only) the square handle to stretch it the other way.
+const gradientHandles = (g: Gradient) => {
+  const [a, b, c, d, x, y] = g.matrix
+  return { centre: { x, y }, along: { x: x + a, y: y + b }, ...(g.kind === 'radial' && { across: { x: x + c, y: y + d } }) }
+}
+let gripping: { id: string; handle: 'centre' | 'along' | 'across'; m: Gradient['matrix'] } | null = null
+const fillTransform: StageTool = {
+  down(e) {
+    start = e
+    gripping = null
+    const reach = touchReach() * 1.5
+    for (const p of paths.value) {
+      if (!selection.value.has(p.id) || !isGradient(p.fill)) continue
+      for (const [handle, q] of Object.entries(gradientHandles(p.fill)) as [NonNullable<typeof gripping>['handle'], Point][])
+        if (Math.hypot(e.pt.x - q.x, e.pt.y - q.y) < reach) return void (gripping = { id: p.id, handle, m: p.fill.matrix })
+    }
+    const h = hitPart(e.pt)
+    selection.value = new Set(h?.part === 'fill' && isGradient(h.path.fill) ? [h.path.id] : [])
+  },
+  move(e) {
+    if (!gripping || !dragged(e)) return
+    const { id, handle, m } = gripping
+    const [a, b, c, d, x, y] = m
+    const matrix: Gradient['matrix'] =
+      handle === 'centre' ? [a, b, c, d, x + e.pt.x - start.pt.x, y + e.pt.y - start.pt.y]
+      : handle === 'along' ? [e.pt.x - x, e.pt.y - y, c, d, x, y]
+      : [a, b, e.pt.x - x, e.pt.y - y, x, y]
+    editPaths(basePaths.value.map((p) => (p.id === id && isGradient(p.fill) ? { ...p, fill: { ...p.fill, matrix } } : p)))
+  },
+  up(e) {
+    if (gripping && dragged(e)) commit(doc.value)
+    gripping = null
+  },
+  cancel: () => void (gripping = null),
+}
+
 let mode: 'move' | 'marquee' | null = null
 let lastClick = { id: '', t: 0 }
 
@@ -507,6 +544,7 @@ export const tools: Record<string, StageTool> = {
   freeTransform,
   brush,
   pen,
+  fillTransform,
   text: textTool,
   subselect,
   dropper,
@@ -564,6 +602,24 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
     const sub = tool.value === 'subselect'
     for (const p of paths.value) {
       if (!sel.has(p.id)) continue
+      if (tool.value === 'fillTransform' && isGradient(p.fill)) {
+        // the gradient's handles: centre, round turn/stretch handle, square stretch handle (radial)
+        const hs = (coarse ? 8 : 5) * px
+        const { centre, along, across } = gradientHandles(p.fill)
+        ctx.save()
+        ctx.strokeStyle = '#000'
+        ctx.fillStyle = '#fff'
+        ctx.lineWidth = px
+        ctx.beginPath()
+        ctx.moveTo(centre.x, centre.y)
+        ctx.lineTo(along.x, along.y)
+        if (across) (ctx.moveTo(centre.x, centre.y), ctx.lineTo(across.x, across.y))
+        ctx.stroke()
+        for (const q of [centre, along]) (ctx.beginPath(), ctx.arc(q.x, q.y, hs * 0.7, 0, 2 * Math.PI), ctx.fill(), ctx.stroke())
+        if (across) (ctx.fillRect(across.x - hs / 2, across.y - hs / 2, hs, hs), ctx.strokeRect(across.x - hs / 2, across.y - hs / 2, hs, hs))
+        ctx.restore()
+        continue
+      }
       if (sub) {
         // Subselection shows the path's points rather than the dot texture.
         const s = (coarse ? 8 : 5) * px
