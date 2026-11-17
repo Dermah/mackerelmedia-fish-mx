@@ -101,6 +101,68 @@ export function pickLayer(pt: Point) {
   if (at >= 0) setLoc({ layer: at })
 }
 
+/** Which part of the topmost raw path under `pt` was hit: its outline or its fill. */
+function hitPart(pt: Point): { path: Path; part: 'stroke' | 'fill' } | null {
+  const reach = touchReach()
+  for (const p of [...paths.value].reverse()) {
+    const p2 = path2d(p.cmds)
+    scratch.lineWidth = Math.max(p.stroke?.width ?? 0, reach)
+    if (p.stroke && scratch.isPointInStroke(p2, pt.x, pt.y)) return { path: p, part: 'stroke' }
+    if (p.fill && scratch.isPointInPath(p2, pt.x, pt.y, 'evenodd')) return { path: p, part: 'fill' }
+  }
+  return null
+}
+const sameShape = (a: Path, b: Path) => a.cmds === b.cmds || JSON.stringify(a.cmds) === JSON.stringify(b.cmds)
+const closed = (p: Path) => p.cmds.at(-1)?.[0] === 'Z'
+
+// Eyedropper: picks up a fill or line colour and switches to the tool that applies it, as in Flash.
+const dropper: StageTool = {
+  down(e) {
+    const h = hitPart(e.pt)
+    if (!h) return
+    if (h.part === 'stroke') {
+      strokeColor.value = h.path.stroke!.color
+      strokeWidth.value = h.path.stroke!.width
+      tool.value = 'inkBottle'
+    } else {
+      fillColor.value = h.path.fill!
+      tool.value = 'paintBucket'
+    }
+  },
+}
+
+// Paint Bucket: recolours a fill, or fills a closed outline that has none.
+// shortcut: only a single closed outline can be filled; areas enclosed by several lines need merge drawing (v0.6).
+const paintBucket: StageTool = {
+  down(e) {
+    const color = fillColor.value
+    if (!color) return
+    const h = hitPart(e.pt)
+    const list = basePaths.value
+    if (h?.part === 'fill') return editPaths(list.map((p) => (p.id === h.path.id ? { ...p, fill: color } : p)), true)
+    const reach = touchReach()
+    const ring = [...list].reverse().find((p) => p.stroke && closed(p) && scratch.isPointInPath(path2d(p.cmds), e.pt.x, e.pt.y, 'evenodd') && !hitPath(p, e.pt, reach))
+    if (!ring || list.some((p) => p.fill && sameShape(p, ring))) return
+    const at = list.indexOf(ring) // fills sit beneath their outline
+    editPaths([...list.slice(0, at), { id: newId(), cmds: ring.cmds, fill: color }, ...list.slice(at)], true)
+  },
+}
+
+// Ink Bottle: recolours a line, or gives a fill without one an outline.
+const inkBottle: StageTool = {
+  down(e) {
+    const s = stroke()
+    const h = hitPart(e.pt)
+    if (!s || !h) return
+    const list = basePaths.value
+    if (h.part === 'stroke') return editPaths(list.map((p) => (p.id === h.path.id ? { ...p, stroke: s } : p)), true)
+    const outline = list.find((p) => p.stroke && sameShape(p, h.path))
+    if (outline) return editPaths(list.map((p) => (p === outline ? { ...p, stroke: s } : p)), true)
+    const at = list.indexOf(list.find((p) => p.id === h.path.id)!) + 1
+    editPaths([...list.slice(0, at), { id: newId(), cmds: h.path.cmds, stroke: s }, ...list.slice(at)], true)
+  },
+}
+
 let mode: 'move' | 'marquee' | null = null
 let lastClick = { id: '', t: 0 }
 
@@ -250,6 +312,9 @@ const freeTransform: StageTool = {
 export const tools: Record<string, StageTool> = {
   arrow,
   freeTransform,
+  dropper,
+  paintBucket,
+  inkBottle,
   hand,
   zoom,
   pencil,
