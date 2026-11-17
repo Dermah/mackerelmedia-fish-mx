@@ -162,13 +162,13 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
   const sel = selection.value
   const off = dragOffset.value
   if (sel.size) {
-    // Drawn in document space with the cached Path2D objects; the pattern is scaled back to device pixels.
+    // Drawn in document space with the cached Path2D objects; the pattern is mapped back to device pixels.
     const pattern = hatchPattern(ctx)
-    pattern.setTransform(new DOMMatrix().scale(1 / (v.zoom * devicePixelRatio)))
     ctx.save()
     ctx.translate(v.x, v.y)
     ctx.scale(v.zoom, v.zoom)
     if (off) ctx.translate(off.x, off.y)
+    pattern.setTransform(ctx.getTransform().inverse()) // pin the dots to whole device pixels
     ctx.fillStyle = ctx.strokeStyle = pattern
     for (const p of paths.value) {
       if (!sel.has(p.id)) continue

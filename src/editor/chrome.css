@@ -514,10 +514,17 @@ select.field {
   flex: 1;
   min-height: 0;
   min-width: 0;
+  position: relative;
+  overflow: hidden;
+  box-shadow: var(--thin-sunken);
+}
+.workarea canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
   display: block;
   touch-action: none;
-  box-shadow: var(--thin-sunken);
 }
 
 .swatch.none {

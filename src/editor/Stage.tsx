@@ -59,14 +59,14 @@ export function Stage() {
     }
 
     const resize = new ResizeObserver(() => {
-      size.w = canvas.clientWidth
-      size.h = canvas.clientHeight
-      canvas.width = size.w * devicePixelRatio
-      canvas.height = size.h * devicePixelRatio
+      size.w = canvas.parentElement!.clientWidth
+      size.h = canvas.parentElement!.clientHeight
+      canvas.width = Math.round(size.w * devicePixelRatio)
+      canvas.height = Math.round(size.h * devicePixelRatio)
       refit()
       draw()
     })
-    resize.observe(canvas)
+    resize.observe(canvas.parentElement!)
     // Redraw at most once per animation frame. Drawing on every pointer event queued canvas work
     // faster than a phone could flush it, which exhausted memory during drags.
     let queued = 0
@@ -142,9 +142,11 @@ export function Stage() {
 
   const cursor = { hand: 'grab', zoom: 'zoom-in', arrow: 'default' }[tool.value] ?? 'crosshair'
   return (
+    // The wrapper takes the layout size; the canvas is absolutely positioned inside it so its
+    // pixel size can never feed back into layout (which made it grow every frame on phones).
+    <div class="workarea">
     <canvas
       ref={ref}
-      class="workarea"
       style={{ cursor }}
       onPointerDown={down}
       onPointerMove={move}
@@ -153,5 +155,6 @@ export function Stage() {
       onWheel={wheel}
       onContextMenu={(e) => e.preventDefault()}
     />
+    </div>
   )
 }
