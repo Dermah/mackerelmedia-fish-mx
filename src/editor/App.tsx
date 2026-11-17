@@ -3,7 +3,8 @@ import { Icon } from './icons'
 import { MenuBar } from './MenuBar'
 import { Panel } from './Panel'
 import { bottomPanels, sidePanels, type PanelDef } from './panels'
-import { isPhone } from './state'
+import { Stage } from './Stage'
+import { isPhone, showFrame, view } from './state'
 import { Timeline } from './Timeline'
 import { ToolsPanel } from './ToolsPanel'
 
@@ -47,16 +48,29 @@ function Dock({ panels }: { panels: PanelDef[] }) {
   )
 }
 
-const InfoBar = () => (
-  <div class="infobar">
-    <Icon name="scene" />
-    <span>Scene 1</span>
-    <span class="spacer" />
-    <button class="tl-btn" title="Edit Scene" aria-label="Edit Scene"><Icon name="scene" /></button>
-    <button class="tl-btn" title="Edit Symbols" aria-label="Edit Symbols"><Icon name="symbol" /></button>
-    <select class="field" aria-label="Zoom" disabled><option>100%</option></select>
-  </div>
-)
+const zooms = [25, 50, 100, 200, 400, 800]
+
+function InfoBar() {
+  const pct = Math.round(view.value.zoom * 100)
+  const pick = (v: string) => {
+    if (v === 'frame') showFrame()
+    else if (v !== 'now') showFrame(+v / 100)
+  }
+  return (
+    <div class="infobar">
+      <Icon name="scene" />
+      <span>Scene 1</span>
+      <span class="spacer" />
+      <button class="tl-btn" title="Edit Scene" aria-label="Edit Scene"><Icon name="scene" /></button>
+      <button class="tl-btn" title="Edit Symbols" aria-label="Edit Symbols"><Icon name="symbol" /></button>
+      <select class="field" aria-label="Zoom" value="now" onChange={(e) => pick(e.currentTarget.value)}>
+        <option value="now" hidden>{pct}%</option>
+        <option value="frame">Show Frame</option>
+        {zooms.map((z) => <option value={z}>{z}%</option>)}
+      </select>
+    </div>
+  )
+}
 
 export function App() {
   const phone = isPhone.value
@@ -76,9 +90,7 @@ export function App() {
         <div class="center">
           <Timeline />
           <InfoBar />
-          <div class="workarea">
-            <div class="stage" />
-          </div>
+          <Stage />
           {!phone && <Docked panels={bottomPanels} />}
         </div>
         {!phone && (

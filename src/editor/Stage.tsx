@@ -1,0 +1,131 @@
+import { effect } from '@preact/signals'
+import { useEffect, useRef } from 'preact/hooks'
+import type { Point } from '../core/model'
+import { drawFrame } from '../core/render'
+import { doc, loc, mods, revert, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { drawOverlay, tools, type ToolEvent } from './stageTools'
+
+let spaceDown = false
+addEventListener('keydown', (e) => e.code === 'Space' && !(e.target as Element).closest?.('input, select, button') && (spaceDown = true))
+addEventListener('keyup', (e) => e.code === 'Space' && (spaceDown = false))
+
+// Pointer handling: one pointer drives the active tool, two pointers pinch-zoom and pan.
+const pointers = new Map<number, Point>()
+let active: (typeof tools)[string] | null = null
+let pinch: { dist: number; mid: Point } | null = null
+
+export function Stage() {
+  const ref = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = ref.current!
+    const ctx = canvas.getContext('2d')!
+
+    const draw = () => {
+      const dpr = devicePixelRatio
+      const v = view.value, d = doc.value
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.fillStyle = '#9a9a9a'
+      ctx.fillRect(0, 0, size.w, size.h)
+      ctx.translate(v.x, v.y)
+      ctx.scale(v.zoom, v.zoom)
+      ctx.fillStyle = d.background
+      ctx.fillRect(0, 0, d.width, d.height)
+      drawFrame(ctx, d, loc.value.scene, loc.value.frame)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.strokeStyle = '#000'
+      ctx.lineWidth = 1
+      ctx.strokeRect(Math.round(v.x) - 0.5, Math.round(v.y) - 0.5, Math.round(d.width * v.zoom) + 1, Math.round(d.height * v.zoom) + 1)
+      drawOverlay(ctx)
+    }
+
+    const resize = new ResizeObserver(() => {
+      size.w = canvas.clientWidth
+      size.h = canvas.clientHeight
+      canvas.width = size.w * devicePixelRatio
+      canvas.height = size.h * devicePixelRatio
+      refit()
+      draw()
+    })
+    resize.observe(canvas)
+    const stop = effect(draw)
+    return () => (resize.disconnect(), stop())
+  }, [])
+
+  const toEvent = (e: PointerEvent): ToolEvent => {
+    const r = ref.current!.getBoundingClientRect()
+    const screen = { x: e.clientX - r.left, y: e.clientY - r.top }
+    const v = view.value
+    return {
+      screen,
+      pt: { x: (screen.x - v.x) / v.zoom, y: (screen.y - v.y) / v.zoom },
+      shift: e.shiftKey || mods.value.shift,
+      alt: e.altKey || mods.value.alt,
+      ctrl: e.ctrlKey || e.metaKey || mods.value.ctrl,
+    }
+  }
+  const pinchState = () => {
+    const [a, b] = [...pointers.values()]
+    return { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
+  }
+
+  const down = (e: PointerEvent) => {
+    if (e.button > 1) return
+    ref.current!.setPointerCapture(e.pointerId)
+    const ev = toEvent(e)
+    pointers.set(e.pointerId, ev.screen)
+    if (pointers.size === 2) {
+      // A second finger turns the gesture into pinch/pan; whatever the tool was drawing is dropped.
+      active?.cancel?.()
+      active = null
+      revert()
+      pinch = pinchState()
+    } else if (pointers.size === 1) {
+      active = tools[e.button === 1 || spaceDown ? 'hand' : tool.value] ?? null
+      active?.down?.(ev)
+    }
+  }
+  const move = (e: PointerEvent) => {
+    if (!pointers.has(e.pointerId)) return
+    const ev = toEvent(e)
+    pointers.set(e.pointerId, ev.screen)
+    if (pinch && pointers.size === 2) {
+      const next = pinchState()
+      const v = view.value
+      view.value = { ...v, x: v.x + next.mid.x - pinch.mid.x, y: v.y + next.mid.y - pinch.mid.y }
+      zoomAt(next.dist / pinch.dist, next.mid)
+      pinch = next
+    } else if (!pinch) active?.move?.(ev)
+  }
+  const up = (e: PointerEvent) => {
+    if (!pointers.delete(e.pointerId)) return
+    if (pinch) {
+      if (pointers.size === 0) pinch = null
+    } else if (e.type === 'pointercancel') {
+      active?.cancel?.()
+      revert()
+    } else active?.up?.(toEvent(e))
+    if (pointers.size === 0) active = null
+  }
+  const wheel = (e: WheelEvent) => {
+    e.preventDefault()
+    const r = ref.current!.getBoundingClientRect()
+    if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY / 200), { x: e.clientX - r.left, y: e.clientY - r.top })
+    else view.value = { ...view.value, x: view.value.x - e.deltaX, y: view.value.y - e.deltaY }
+  }
+
+  const cursor = { hand: 'grab', zoom: 'zoom-in', arrow: 'default' }[tool.value] ?? 'crosshair'
+  return (
+    <canvas
+      ref={ref}
+      class="workarea"
+      style={{ cursor }}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onWheel={wheel}
+      onContextMenu={(e) => e.preventDefault()}
+    />
+  )
+}

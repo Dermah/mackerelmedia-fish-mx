@@ -513,19 +513,11 @@ select.field {
 .workarea {
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr); /* so the stage's % max-width resolves against the work area */
-  place-items: center;
-  overflow: auto;
-  background: #9a9a9a;
+  min-width: 0;
+  width: 100%;
+  display: block;
+  touch-action: none;
   box-shadow: var(--thin-sunken);
-}
-.stage {
-  width: 550px;
-  max-width: calc(100% - 24px);
-  aspect-ratio: 550 / 400;
-  background: #fff;
-  outline: 1px solid #000;
 }
 
 /* Property inspector */
