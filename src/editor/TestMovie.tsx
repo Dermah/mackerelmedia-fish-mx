@@ -16,7 +16,7 @@ export function TestMovie() {
   if (!d) return null
   const close = () => (testing.value = null)
   return (
-    <div class="modal" role="dialog" aria-modal="true" aria-label="Test Movie" onPointerDown={(e) => e.stopPropagation()}>
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Test Movie" onPointerDown={(e) => (e.stopPropagation(), e.target === e.currentTarget && close())}>
       <div class="dialog test-movie">
         <div class="titlebar">
           <span>Untitled-1 - Fish Player</span>

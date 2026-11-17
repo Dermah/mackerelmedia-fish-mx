@@ -740,7 +740,8 @@ input.tl-name {
 }
 
 /* Phone: tools become a strip, docked panels become bottom tabs with a drawer. */
-.phone .titlebar {
+/* the app's own title bar only: dialogs keep theirs, with its close button */
+.phone .titlebar:not(.dialog .titlebar) {
   display: none;
 }
 .phone .menu-title {
