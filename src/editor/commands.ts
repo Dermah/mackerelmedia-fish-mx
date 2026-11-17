@@ -1,12 +1,13 @@
-import { breakApart, convertToSymbol, deleteSelection, groupSelection, transformSelection } from '../core/items'
+import { breakApart, convertToSymbol, copyItems, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
+import { viewCentre } from './Stage'
 import { finishPen, penBusy } from './stageTools'
 import { publish, testing } from './TestMovie'
 import { translation } from '../core/matrix'
-import { emptyDoc, newId, newLayer, parseDoc, type Item, type Layer } from '../core/model'
+import { emptyDoc, getItems, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
 import { addLayer, clearKeyframe, createMotionTween, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askSymbol } from './Dialog'
 import {
-  baseItems, commit, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
+  baseItems, basePaths, commit, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool,
 } from './state'
 
@@ -19,6 +20,38 @@ const clear = () => {
 }
 const selectAll = () => (selection.value = new Set(baseItems.value.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id]))))
 const deselect = () => (selection.value = new Set())
+
+// An in-app clipboard (Flash's stage clipboard didn't reach other programs either).
+let clip: { items: Item[]; box: Rect } | null = null
+/** The selection as items of its own: selected raw paths in a shape, plus whole selected items. */
+const picked = () => {
+  const sel = selection.value
+  return baseItems.value.flatMap((i): Item[] =>
+    i.type === 'shape' ? (i.paths.some((p) => sel.has(p.id)) ? [{ ...i, paths: i.paths.filter((p) => sel.has(p.id)) }] : []) : sel.has(i.id) ? [i] : [])
+}
+const copy = () => {
+  const box = selectionBounds(committed.value, baseItems.value, selection.value)
+  if (box) clip = { items: picked(), box }
+}
+const cut = () => (copy(), clear())
+/** Adds copies of `src` moved by (dx, dy) on top, and selects them. */
+const place = (src: Item[], dx: number, dy: number) => {
+  const fresh = copyItems(src)
+  const ids = new Set(fresh.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
+  const moved = transformSelection(fresh, ids, translation(dx, dy))
+  const drawn = moved.flatMap((i) => (i.type === 'shape' ? i.paths : []))
+  // shortcut: pasted drawing isn't merged until it is next dragged; Flash merged it on deselect
+  let d = drawn.length ? setPaths(committed.value, loc.value, [...basePaths.value, ...drawn]) : committed.value
+  d = setItems(d, loc.value, [...getItems(d, loc.value)!, ...moved.filter((i) => i.type !== 'shape')])
+  commit(d)
+  selection.value = ids
+}
+const paste = (inPlace: boolean) => () => {
+  if (!clip) return
+  const c = inPlace ? null : viewCentre()
+  place(clip.items, c ? c.x - clip.box.x - clip.box.w / 2 : 0, c ? c.y - clip.box.y - clip.box.h / 2 : 0)
+}
+const duplicate = () => selection.value.size && place(picked(), 10, 10)
 const nudge = (dx: number, dy: number) => selection.value.size && edit(transformSelection(baseItems.value, selection.value, translation(dx, dy)))
 
 const group = () => {
@@ -115,6 +148,11 @@ export const actions: Record<string, () => void> = {
   Undo: undo,
   Redo: redo,
   Clear: clear,
+  Cut: cut,
+  Copy: copy,
+  Paste: paste(false),
+  'Paste in Place': paste(true),
+  Duplicate: duplicate,
   'Select All': selectAll,
   'Deselect All': deselect,
   Group: group,
@@ -181,6 +219,10 @@ addEventListener('keydown', (e) => {
     : ctrl && k === 's' ? save
     : ctrl && k === 'o' ? open
     : ctrl && k === 'a' ? (e.shiftKey ? deselect : selectAll)
+    : ctrl && k === 'c' ? copy
+    : ctrl && k === 'x' ? cut
+    : ctrl && k === 'v' ? paste(e.shiftKey)
+    : ctrl && k === 'd' ? duplicate
     : k === 'delete' || k === 'backspace' ? clear
     : k === 'escape' ? deselect
     : arrows[e.key] ? () => nudge(arrows[e.key][0] * (e.shiftKey ? 10 : 1), arrows[e.key][1] * (e.shiftKey ? 10 : 1))

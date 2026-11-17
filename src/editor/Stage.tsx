@@ -25,6 +25,12 @@ export function clientToLocal(clientX: number, clientY: number): Point | null {
   return apply(invert(ctxMatrix.value), { x: (clientX - r.left - v.x) / v.zoom, y: (clientY - r.top - v.y) / v.zoom })
 }
 
+/** The stage point at the middle of the visible work area, where Paste puts things, as Flash did. */
+export function viewCentre(): Point | null {
+  const r = canvasEl?.getBoundingClientRect()
+  return r ? clientToLocal(r.left + r.width / 2, r.top + r.height / 2) : null
+}
+
 // Flash MX's stage menu, trimmed to commands that exist (the rest show greyed out).
 const stageMenu = ['Cut', 'Copy', 'Paste', '-', 'Free Transform', 'Group', 'Ungroup', 'Break Apart', '-', 'Convert to Symbol...', '-', 'Select All', 'Deselect All', 'Clear']
 
