@@ -214,7 +214,7 @@ export function parseDoc(text: string): Doc {
         checkItems(k.items, 0)
         if (k.label !== undefined && typeof k.label !== 'string') bad('bad frame label')
         const t = k.tween
-        if (t !== undefined && (t?.kind !== 'motion' || !num(t.ease) || !num(t.times) || !['auto', 'none', 'cw', 'ccw'].includes(t.rotate) || typeof t.scale !== 'boolean')) bad('bad tween')
+        if (t !== undefined && (!['motion', 'shape'].includes(t?.kind) || (t.blend !== undefined && !['distributive', 'angular'].includes(t.blend)) || !num(t.ease) || !num(t.times) || !['auto', 'none', 'cw', 'ccw'].includes(t.rotate) || typeof t.scale !== 'boolean')) bad('bad tween')
       }
     }
   }

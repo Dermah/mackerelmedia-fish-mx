@@ -1,10 +1,14 @@
 import { effectTransform, isNoColor, lerpTransform } from './color'
 import type { Matrix } from './matrix'
-import type { Item, Keyframe, Layer } from './model'
+import type { Item, Keyframe, Layer, Path } from './model'
+import { morphAt, prepareMorph, type Morph } from './morph'
 
-/** A motion tween, stored on the keyframe it starts from. It runs to the next keyframe on the layer. */
+/** A motion or shape tween, stored on the keyframe it starts from. It runs to the next keyframe on the layer. */
 export type Tween = {
-  kind: 'motion' // grows: shape
+  /** motion: groups, symbols and text move; shape: the raw drawing morphs into the next keyframe's. */
+  kind: 'motion' | 'shape'
+  /** Shape tweens: Flash's Blend setting (stored; both blend the same way for now). */
+  blend?: 'distributive' | 'angular'
   /** -100 (ease in: starts slow) to 100 (ease out: ends slow), as in Flash's Ease field. */
   ease: number
   /** auto: the shorter way round; none: keep the start angle; cw/ccw: add `times` full turns that way. */
@@ -72,7 +76,20 @@ function pairs(from: Item[], to: Item[]) {
 export function tweenEnd(l: Layer, k: Keyframe): Keyframe | null {
   if (!k.tween) return null
   const next = l.keyframes.find((x) => x.index === k.index + k.duration)
-  return next && pairs(k.items, next.items).size ? next : null
+  if (!next) return null
+  if (k.tween.kind === 'shape') return drawing(k.items).length && drawing(next.items).length ? next : null
+  return pairs(k.items, next.items).size ? next : null
+}
+const drawing = (items: Item[]): Path[] => items.flatMap((i) => (i.type === 'shape' ? i.paths : []))
+// matching outlines is the slow part, so it's done once per pair of keyframes
+const morphs = new WeakMap<Keyframe, { end: Keyframe; m: Morph[] }>()
+function shapeAt(k: Keyframe, end: Keyframe, t: number): Item[] {
+  let m = morphs.get(k)
+  if (m?.end !== end) morphs.set(k, (m = { end, m: prepareMorph(drawing(k.items), drawing(end.items)) }))
+  const shape = k.items.find((i) => i.type === 'shape')
+  const paths = morphAt(m.m, t)
+  // groups and symbols on a shape-tweened keyframe stay put, as in Flash
+  return shape ? k.items.map((i) => (i === shape ? { ...shape, paths } : i)) : [{ type: 'shape', id: 'morph', paths }, ...k.items]
 }
 
 /** What `layer` shows at `frame`: the keyframe's items, moved along its tween if it has one. */
@@ -80,6 +97,7 @@ export function itemsAt(layer: Layer, k: Keyframe, frame: number): Item[] {
   const end = k.tween && frame > k.index && tweenEnd(layer, k)
   if (!end) return k.items
   const t = easeTime((frame - k.index) / k.duration, k.tween!.ease)
+  if (k.tween!.kind === 'shape') return shapeAt(k, end, t)
   const ends = pairs(k.items, end.items)
   return k.items.map((i) => {
     const to = ends.get(i)

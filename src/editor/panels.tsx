@@ -52,12 +52,28 @@ function FrameProps() {
       </div>
       <div class="props-fields">
         <label>Tween:</label>
-        <select class="field" aria-label="Tween" disabled={!k} value={tw ? 'motion' : 'none'} onChange={(e) => set(e.currentTarget.value === 'motion' ? (tw ?? defaultTween) : undefined)}>
+        <select class="field" aria-label="Tween" disabled={!k} value={tw?.kind ?? 'none'}
+          onChange={(e) => { const v = e.currentTarget.value; set(v === 'none' ? undefined : { ...(tw ?? defaultTween), kind: v as Tween['kind'] }) }}>
           <option value="none">None</option>
           <option value="motion">Motion</option>
-          <option value="shape" disabled>Shape</option>
+          <option value="shape">Shape</option>
         </select>
-        {tw && (
+        {tw?.kind === 'shape' && (
+          <>
+            <label>Ease:</label>
+            <span>
+              <input class="field" type="number" aria-label="Ease" min="-100" max="100" value={tw.ease}
+                onChange={(e) => patch({ ease: Math.max(-100, Math.min(100, Math.round(+e.currentTarget.value) || 0)) })} />{' '}
+              {tw.ease > 0 ? 'Out' : tw.ease < 0 ? 'In' : ''}
+            </span>
+            <label>Blend:</label>
+            <select class="field" aria-label="Blend" value={tw.blend ?? 'distributive'} onChange={(e) => patch({ blend: e.currentTarget.value as Tween['blend'] })}>
+              <option value="distributive">Distributive</option>
+              <option value="angular">Angular</option>
+            </select>
+          </>
+        )}
+        {tw?.kind === 'motion' && (
           <>
             <label><input type="checkbox" checked={tw.scale} onChange={(e) => patch({ scale: e.currentTarget.checked })} /> Scale</label>
             <span />

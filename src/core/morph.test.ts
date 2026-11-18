@@ -1,0 +1,49 @@
+import { expect, test } from 'vitest'
+import { bounds, ovalCmds, rectCmds } from './geom'
+import { morphAt, prepareMorph } from './morph'
+import type { Path } from './model'
+import { itemsAt } from './tween'
+import { defaultTween } from './tween'
+
+const sq: Path = { id: 'a', cmds: rectCmds({ x: 0, y: 0 }, { x: 100, y: 100 }), fill: '#ff0000' }
+const disc: Path = { id: 'b', cmds: ovalCmds({ x: 200, y: 0 }, { x: 260, y: 60 }), fill: '#0000ff' }
+
+test('a square morphs into a circle: same ends, colours and size blend between', () => {
+  const m = prepareMorph([sq], [disc])
+  const b = (t: number) => bounds(morphAt(m, t)[0].cmds)
+  expect(b(0)).toEqual(bounds(sq.cmds))
+  const end = b(1), want = bounds(disc.cmds)
+  for (const k of ['x', 'y', 'w', 'h'] as const) expect(end[k]).toBeCloseTo(want[k], 5)
+  const mid = b(0.5)
+  expect(mid.x).toBeCloseTo(100, 0) // halfway from 0 to 200
+  expect(mid.w).toBeGreaterThan(60)
+  expect(mid.w).toBeLessThan(100)
+  expect(morphAt(m, 0.5)[0].fill).toBe('#800080')
+})
+
+test('a path with no partner shrinks to its centre; shape tweens run through itemsAt', () => {
+  const extra: Path = { id: 'c', cmds: rectCmds({ x: 0, y: 200 }, { x: 20, y: 220 }), fill: '#00ff00' }
+  const m = prepareMorph([sq, extra], [disc])
+  const gone = bounds(morphAt(m, 1)[1].cmds)
+  expect(gone.w).toBeCloseTo(0, 5)
+  expect(gone.x).toBeCloseTo(10, 5)
+  const layer = {
+    name: 'L', visible: true, locked: false, outline: false, kind: 'normal' as const,
+    keyframes: [
+      { index: 0, duration: 4, items: [{ type: 'shape' as const, id: 's', paths: [sq] }], tween: { ...defaultTween, kind: 'shape' as const } },
+      { index: 4, duration: 1, items: [{ type: 'shape' as const, id: 't', paths: [disc] }] },
+    ],
+  }
+  const at2 = itemsAt(layer, layer.keyframes[0], 2)[0]
+  expect(at2.type === 'shape' && bounds(at2.paths[0].cmds).x).toBeCloseTo(100, 0)
+})
+
+test('lines meeting end to end morph as one outline', () => {
+  const stroke = { color: '#000000', width: 1 }
+  const side = (x0: number, y0: number, x1: number, y1: number, id: string): Path => ({ id, cmds: [['M', x0, y0], ['L', x1, y1]], stroke })
+  const sides = [side(0, 0, 100, 0, 's1'), side(100, 0, 100, 100, 's2'), side(0, 100, 100, 100, 's3'), side(0, 0, 0, 100, 's4')]
+  const m = prepareMorph(sides, [{ id: 'o', cmds: ovalCmds({ x: 0, y: 0 }, { x: 100, y: 100 }), stroke }])
+  expect(m.length).toBe(1)
+  expect(morphAt(m, 0)[0].cmds.at(-1)).toEqual(['Z'])
+  expect(bounds(morphAt(m, 0)[0].cmds)).toEqual({ x: 0, y: 0, w: 100, h: 100 })
+})

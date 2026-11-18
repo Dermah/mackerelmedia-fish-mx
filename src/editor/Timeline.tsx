@@ -234,7 +234,7 @@ export function Timeline() {
                 >
                   {l.keyframes.map((k) => (
                     <i
-                      class={'span' + (hasArt(k.items) ? ' filled' : '') + (k.duration > 1 ? ' long' : '') + (k.tween ? (tweenEnd(l, k) ? ' tween' : ' tween broken') : '')}
+                      class={'span' + (hasArt(k.items) ? ' filled' : '') + (k.duration > 1 ? ' long' : '') + (k.tween ? (tweenEnd(l, k) ? ' tween' : ' tween broken') + (k.tween.kind === 'shape' ? ' shape' : '') : '')}
                       style={`left:calc(${k.index} * var(--fw));width:calc(${k.duration} * var(--fw))`}
                     >{k.label && <b class="span-label" title={k.label}>{k.label}</b>}</i>
                   ))}

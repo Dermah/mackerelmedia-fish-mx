@@ -215,7 +215,7 @@ export function moveVertex<P extends { cmds: Cmd[] }>(paths: P[], at: Point, dx:
 }
 
 /** A drawing command starting at `from` as cubic control points (Z and L as straight cubics). */
-function cubic(from: Point, c: Cmd): Point[] {
+export function cubic(from: Point, c: Cmd): Point[] {
   const e = pointOn(from, c, 1)
   if (c[0] === 'C') return [from, { x: c[1], y: c[2] }, { x: c[3], y: c[4] }, e]
   const q = c[0] === 'Q' ? { x: c[1], y: c[2] } : { x: (from.x + e.x) / 2, y: (from.y + e.y) / 2 }
