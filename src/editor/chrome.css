@@ -1303,3 +1303,22 @@ input.tl-name {
   background: rgba(79, 128, 255, 0.15);
   pointer-events: none;
 }
+/* Help > Using Fish */
+.dialog.help {
+  width: min(520px, 94vw);
+}
+.help-body {
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  padding: 4px 12px 10px;
+  background: #fff;
+  outline: none;
+}
+.help-body h3 {
+  margin: 10px 0 4px;
+  font-size: 12px;
+}
+.help-body p {
+  margin: 0 0 5px;
+  line-height: 1.4;
+}

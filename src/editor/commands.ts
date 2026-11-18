@@ -16,7 +16,7 @@ import { muted, publish, testing } from './TestMovie'
 import { identity, apply, multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
 import { keyframeAt, emptyDoc, getItems, getPaths, type Path, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect, type Sym } from '../core/model'
 import { addMotionGuide, parentOf, setLayerKind, setHints, addFolder, setLayers, addLayer, reverseFrames, layerLength, timelineLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
-import { askTrace, askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './Dialog'
+import { showHelp, askTrace, askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool, items, enterEdit, snapOn, textStyle, floatPaths,
@@ -584,6 +584,7 @@ export const actions: Record<string, () => void> = {
   'Import to Library...': importImage(false),
   'Trace Bitmap...': traceBitmap,
   'About Mackerelmedia Fish MX': showAbout,
+  'Using Fish': showHelp,
   ...Object.fromEntries(fonts.map((f) => [f, setText({ font: f })])),
   ...Object.fromEntries(textSizes.map((n) => [String(n), setText({ size: n })])),
   Plain: setText({ bold: false, italic: false }),
@@ -748,6 +749,7 @@ addEventListener('keydown', (e) => {
     : k === 'f7' ? blankKeyframe
     : k === 'enter' ? (ctrl ? actions[e.altKey ? 'Test Scene' : 'Test Movie'] : togglePlay)
     : k === 'f2' && e.shiftKey ? openPanel('scene')
+    : k === 'f1' ? showHelp
     : k === 'f9' ? openPanel(e.shiftKey ? 'mixer' : ctrl ? 'swatches' : 'actions')
     : k === 'home' ? gotoScene('First Scene')
     : k === 'end' ? gotoScene('Last Scene')

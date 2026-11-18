@@ -301,3 +301,57 @@ export function TraceDialog() {
     </div>
   )
 }
+
+const helpOpen = signal(false)
+/** Help > Using Fish (F1): a short guide. */
+export const showHelp = () => (helpOpen.value = true)
+const help: [string, string[]][] = [
+  ['Drawing', [
+    'Pick a tool on the left (or press its letter: V Arrow, R Rectangle, O Oval, N Line, P Pen, Y Pencil, B Brush, K Paint Bucket, E Eraser).',
+    'Shapes you draw on one layer merge, as in Flash: a line cuts a fill, and the same colour joins up. Group (Ctrl+G) or make a symbol (F8) to keep things apart.',
+    'Drag a line with the Arrow to bend it; drag a corner to move it. Free Transform (Q) scales, skews and rotates.',
+  ]],
+  ['Colour', ['Click the stroke or fill box for swatches. The Color Mixer makes gradients and sets Alpha; Fill Transform (F) moves and stretches a gradient.']],
+  ['Symbols and the Library', [
+    'Select something and press F8: a Movie Clip plays on its own, a Graphic plays in step with the timeline, a Button reacts to the mouse (frames Up, Over, Down, Hit).',
+    'Drag symbols, bitmaps and sounds out of the Library. Double-click an instance to edit it in place.',
+  ]],
+  ['Timeline', [
+    'F6 adds a keyframe, F7 a blank one, F5 adds frames. Drag frames to move them; Alt-drag copies.',
+    'Click a keyframe, then choose a Tween in the Property inspector: Motion for groups and symbols, Shape for raw drawing.',
+    'Layers can be guides, motion guides (Orient to Path follows the line), masks, or folders.',
+  ]],
+  ['Actions and sound', [
+    'F9 opens the Actions panel: put stop(); on a frame, or on (release) { gotoAndPlay(2); } on a button.',
+    'File > Import brings in images and sounds. Pick a keyframe and choose its Sound in the Property inspector.',
+  ]],
+  ['Playing and sharing', [
+    'Enter plays in the editor; Ctrl+Enter is Test Movie, which also runs actions and sounds.',
+    'File > Save keeps a .fish file. Publish (Shift+F12) makes one HTML file that plays anywhere; Export Movie makes a GIF.',
+  ]],
+  ['On a phone', ['Panels are tabs along the bottom. Pinch to zoom, two fingers to pan. The Shift and Alt buttons in the Tools strip stand in for the keys.']],
+]
+
+export function HelpDialog() {
+  if (!helpOpen.value) return null
+  const close = () => (helpOpen.value = false)
+  return (
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Using Fish" onPointerDown={(e) => (e.stopPropagation(), e.target === e.currentTarget && close())} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && close())}>
+      <div class="dialog help">
+        <div class="titlebar">
+          <span>Using Fish</span>
+          <span class="spacer" />
+          <i class="wbtn" role="button" aria-label="Close" onClick={close}>×</i>
+        </div>
+        <div class="help-body" tabIndex={-1} ref={(el) => el?.focus()}>
+          {help.map(([title, lines]) => (
+            <section>
+              <h3>{title}</h3>
+              {lines.map((l) => <p>{l}</p>)}
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
