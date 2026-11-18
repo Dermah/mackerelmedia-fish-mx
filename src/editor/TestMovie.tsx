@@ -7,12 +7,14 @@ import playerUrl from '../player/standalone.ts?worker&url'
 
 /** The document being shown in the Test Movie window, or null when it is closed. */
 export const testing = signal<Doc | null>(null)
+/** Control > Mute Sounds: Test Movie plays silently. */
+export const muted = signal(false)
 
 /** Rendered once at the app root: a window playing the movie, as Control > Test Movie did. */
 export function TestMovie() {
   const d = testing.value
   const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => (d ? playMovie(ref.current!, d) : undefined), [d])
+  useEffect(() => (d ? playMovie(ref.current!, d, muted.value) : undefined), [d])
   if (!d) return null
   const close = () => (testing.value = null)
   return (

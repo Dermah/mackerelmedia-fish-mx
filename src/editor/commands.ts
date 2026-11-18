@@ -12,7 +12,7 @@ import { mergeAdd } from '../core/merge'
 import { bounds, neighbours, smoothCmds, straightenCmds } from '../core/geom'
 import { tweenEnd } from '../core/tween'
 import { finishPen, penBusy, showShapeHints } from './stageTools'
-import { publish, testing } from './TestMovie'
+import { muted, publish, testing } from './TestMovie'
 import { identity, apply, multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
 import { keyframeAt, emptyDoc, getItems, getPaths, type Path, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect, type Sym } from '../core/model'
 import { addMotionGuide, parentOf, setLayerKind, setHints, addFolder, setLayers, addLayer, reverseFrames, layerLength, timelineLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
@@ -20,7 +20,7 @@ import { askTrace, askDocument, askLayer, askScaleRotate, askSymbol, showAbout }
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool, items, enterEdit, snapOn, textStyle, floatPaths,
-  canEdit, lasso, goScene, playAllScenes, macTheme, multiSel, editMulti, transformMulti,
+  workArea, showTools, onionRange, canEdit, lasso, goScene, playAllScenes, macTheme, multiSel, editMulti, transformMulti,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -615,6 +615,9 @@ export const actions: Record<string, () => void> = {
   'Break Apart': release(true),
   'Convert to Symbol...': toSymbol,
   'Test Movie': () => (stop(), (testing.value = committed.value)),
+  'Work Area': () => (workArea.value = !workArea.value),
+  'Mute Sounds': () => (muted.value = !muted.value),
+  Tools: () => (showTools.value = !showTools.value),
   Publish: () => publish(committed.value),
   'Free Transform': () => (tool.value = 'freeTransform'),
   'Create Motion Tween': () => (commit(createMotionTween(committed.value, loc.value)), (selection.value = new Set())),
@@ -682,6 +685,12 @@ export const checks: Record<string, () => boolean> = {
   Bold: () => !!textNow().bold,
   Italic: () => !!textNow().italic,
   'Hide Panels': () => hidePanels.value,
+  'Work Area': () => workArea.value,
+  'Mute Sounds': () => muted.value,
+  Tools: () => showTools.value,
+  'Onion 2': () => onionRange.value === 2,
+  'Onion 5': () => onionRange.value === 5,
+  'Onion All': () => onionRange.value === Infinity,
   Timeline: () => showTimeline.value && !hidePanels.value,
 }
 
@@ -748,6 +757,9 @@ addEventListener('keydown', (e) => {
     : k === ',' ? stepBy(-1)
     : k === '.' ? stepBy(1)
     : ctrl && e.altKey && k === 'r' ? rewind
+    : ctrl && e.altKey && k === 'm' ? () => (muted.value = !muted.value)
+    : ctrl && e.shiftKey && k === 'w' ? () => (workArea.value = !workArea.value)
+    : ctrl && k === 'f2' ? () => (showTools.value = !showTools.value)
     : ctrl && k === 'r' ? importImage(true)
     :
     ctrl && k === 'z' ? (e.shiftKey ? redo : undo)

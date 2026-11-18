@@ -31,7 +31,7 @@ const parsed = (src: string) => {
  * Frame actions and buttons work (see core/script.ts for the ActionScript understood).
  * Returns a function that stops playback.
  */
-export function playMovie(canvas: HTMLCanvasElement, doc: Doc): () => void {
+export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false): () => void {
   const ctx = canvas.getContext('2d')!
   let heads = new Map<string, Head>() // movie clips by where they sit
   let seen = new Map<string, Head>()
@@ -56,7 +56,7 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc): () => void {
   const stopAll = () => [...playingSounds.keys()].forEach(stopSound)
   const sound = (s: FrameSound) => {
     const src = doc.sounds?.[s.id]?.src
-    if (!src) return
+    if (!src || muted) return
     if (s.sync === 'stop') return stopSound(s.id)
     const set = playingSounds.get(s.id) ?? new Set()
     if (s.sync !== 'event' && set.size) return

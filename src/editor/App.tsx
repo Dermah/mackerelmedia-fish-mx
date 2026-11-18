@@ -6,7 +6,7 @@ import { bottomPanels, sidePanels, type PanelDef } from './panels'
 import { Stage } from './Stage'
 import { AboutDialog, DocumentDialog, ScaleRotateDialog, TraceDialog, LayerDialog, SymbolDialog } from './Dialog'
 import { TestMovie } from './TestMovie'
-import { doc, drawer, editSymbol, exitEdit, goScene, hidePanels, isPhone, loc, parents, showFrame, showTimeline, view } from './state'
+import { doc, drawer, editSymbol, exitEdit, goScene, hidePanels, showTools, isPhone, loc, parents, showFrame, showTimeline, view } from './state'
 import { Timeline } from './Timeline'
 import { ToolsPanel } from './ToolsPanel'
 
@@ -108,7 +108,7 @@ export function App() {
       </div>
       <MenuBar />
       <div class="main">
-        <ToolsPanel />
+        {showTools.value && <ToolsPanel />}
         <div class="center">
           {showTimeline.value && <Timeline />}
           <InfoBar />

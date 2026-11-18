@@ -325,6 +325,9 @@ export const viewOutlines = signal(false)
 export const hideEdges = signal(false)
 export const hidePanels = signal(false)
 export const showTimeline = signal(true)
+export const showTools = signal(true)
+/** View > Work Area: off hides everything outside the stage. */
+export const workArea = signal(true)
 /** Docked panels' open state by id, so the Window menu can open them; unset means the panel's default. */
 export const panelOpen = signal<Record<string, boolean>>({})
 /** Phone: the panel showing as a drawer over the stage. */

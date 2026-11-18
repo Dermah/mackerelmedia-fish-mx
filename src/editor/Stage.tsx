@@ -5,7 +5,7 @@ import type { Point } from '../core/model'
 import { apply, invert } from '../core/matrix'
 import { timelineOf } from '../core/model'
 import { drawItems, drawTimeline } from '../core/render'
-import { editMulti, multiRange, multiSel, canEdit, frameFocus, viewOutlines, hideEdges, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, onionRange, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { workArea, editMulti, multiRange, multiSel, canEdit, frameFocus, viewOutlines, hideEdges, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, onionRange, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { fontCss } from '../core/text'
 import { scaleOf } from '../core/matrix'
 import { imageLoads } from '../core/render'
@@ -87,6 +87,12 @@ export function Stage() {
       ctx.scale(v.zoom, v.zoom)
       ctx.fillStyle = d.background
       ctx.fillRect(0, 0, d.width, d.height)
+      ctx.save()
+      if (!workArea.value) {
+        ctx.beginPath()
+        ctx.rect(0, 0, d.width, d.height)
+        ctx.clip()
+      }
       const l = loc.value
       const timeline = timelineOf(d, l)
       const root = parents.value[0]
@@ -131,6 +137,7 @@ export function Stage() {
         }
         drawTimeline(ctx, d, timeline, l.frame, { moved, outline: viewOutlines.value, editing: true })
       }
+      ctx.restore()
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.strokeStyle = '#000'
       ctx.lineWidth = 1
@@ -162,7 +169,7 @@ export function Stage() {
     // faster than a phone could flush it, which exhausted memory during drags.
     let queued = 0
     const stop = effect(() => {
-      void [view.value, doc.value, loc.value, selection.value, marquee.value, lasso.value, dragOffset.value, onion.value, onionRange.value, playing.value, tool.value, viewOutlines.value, hideEdges.value, overlayTick.value, editMulti.value, multiSel.value, showShapeHints.value]
+      void [view.value, doc.value, loc.value, selection.value, marquee.value, lasso.value, dragOffset.value, onion.value, onionRange.value, playing.value, tool.value, viewOutlines.value, hideEdges.value, overlayTick.value, editMulti.value, multiSel.value, showShapeHints.value, workArea.value]
       queued ||= requestAnimationFrame(() => ((queued = 0), draw()))
     })
     return () => (resize.disconnect(), stop(), cancelAnimationFrame(queued))
