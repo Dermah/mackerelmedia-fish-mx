@@ -632,11 +632,20 @@ function transformFor(f: Frame, s: Point): Grab | null {
   }
   const inside = pt.x >= box.x - hx_ && pt.x <= box.x + box.w + hx_ && pt.y >= box.y - hy_ && pt.y <= box.y + box.h + hy_
   if (inside) {
+    // an edge skews about the opposite edge, or with Alt about the transformation point
+    const skewX = (opp: number) => (e: ToolEvent) => {
+      const a = e.alt ? f.pivot.y : opp
+      return out(skewAbout((local(e.pt).x - pt.x) / (pt.y - a || 1), 0, { x: 0, y: a }))
+    }
+    const skewY = (opp: number) => (e: ToolEvent) => {
+      const a = e.alt ? f.pivot.x : opp
+      return out(skewAbout(0, (local(e.pt).y - pt.y) / (pt.x - a || 1), { x: a, y: 0 }))
+    }
     const edges = [
-      { d: Math.abs(pt.y - box.y) / hy_, cursor: dirCursor(F, 1, 0), make: (e: ToolEvent) => out(skewAbout((local(e.pt).x - pt.x) / (pt.y - (box.y + box.h) || 1), 0, { x: 0, y: box.y + box.h })) },
-      { d: Math.abs(pt.y - box.y - box.h) / hy_, cursor: dirCursor(F, 1, 0), make: (e: ToolEvent) => out(skewAbout((local(e.pt).x - pt.x) / (pt.y - box.y || 1), 0, { x: 0, y: box.y })) },
-      { d: Math.abs(pt.x - box.x) / hx_, cursor: dirCursor(F, 0, 1), make: (e: ToolEvent) => out(skewAbout(0, (local(e.pt).y - pt.y) / (pt.x - (box.x + box.w) || 1), { x: box.x + box.w, y: 0 })) },
-      { d: Math.abs(pt.x - box.x - box.w) / hx_, cursor: dirCursor(F, 0, 1), make: (e: ToolEvent) => out(skewAbout(0, (local(e.pt).y - pt.y) / (pt.x - box.x || 1), { x: box.x, y: 0 })) },
+      { d: Math.abs(pt.y - box.y) / hy_, cursor: dirCursor(F, 1, 0), make: skewX(box.y + box.h) },
+      { d: Math.abs(pt.y - box.y - box.h) / hy_, cursor: dirCursor(F, 1, 0), make: skewX(box.y) },
+      { d: Math.abs(pt.x - box.x) / hx_, cursor: dirCursor(F, 0, 1), make: skewY(box.x + box.w) },
+      { d: Math.abs(pt.x - box.x - box.w) / hx_, cursor: dirCursor(F, 0, 1), make: skewY(box.x) },
     ].sort((a, b) => a.d - b.d)
     if (edges[0].d <= 0.5) return edges[0]
     return { cursor: 'move', make: (e) => translation(e.pt.x - s.x, e.pt.y - s.y) }
@@ -683,6 +692,7 @@ export function selectAt(pt: Point) {
 // Dragging the transformation point (the white circle) moves it. A group's, instance's or text's is
 // saved with it; a raw selection's lasts while it stays selected under Free Transform.
 let pivotDrag: Frame | null = null
+let pivotLast = 0 // when the transformation point was last pressed, for double-click
 let livePivot: Point | null = null // shown while dragging; saved on release
 function setPivot(f: Frame, pt: Point, final: boolean) {
   const pivot = apply(invert(f.F), pt)
@@ -698,7 +708,12 @@ const freeTransform: StageTool = {
     start = e
     const f = frameOf()
     const p = f && apply(f.F, f.pivot)
-    if (f && p && Math.hypot(e.pt.x - p.x, e.pt.y - p.y) < handleSize() * 0.8) return void (pivotDrag = f)
+    if (f && p && Math.hypot(e.pt.x - p.x, e.pt.y - p.y) < handleSize() * 0.8) {
+      // double-click the transformation point: back to the middle of the box
+      if (performance.now() - pivotLast < 400) return void ((pivotLast = 0), setPivot(f, apply(f.F, centre(f.r)), true))
+      pivotLast = performance.now()
+      return void (pivotDrag = f)
+    }
     transform = (f && transformFor(f, e.pt)?.make) ?? null
     if (!transform) arrow.down!(e) // nothing grabbed: behave as the Arrow tool, to pick what to transform
   },
