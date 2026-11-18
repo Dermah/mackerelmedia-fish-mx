@@ -39,7 +39,7 @@ export type Item = Shape | Group | Instance | Text // grows: Bitmap
 export type SymbolKind = 'graphic' | 'movieclip' | 'button'
 export type Sym = { id: string; name: string; kind: SymbolKind; timeline: Timeline }
 
-export type Keyframe = { index: number; duration: number; items: Item[]; tween?: Tween }
+export type Keyframe = { index: number; duration: number; items: Item[]; tween?: Tween; /** frame label */ label?: string }
 export type Layer = {
   name: string
   visible: boolean
@@ -212,6 +212,7 @@ export function parseDoc(text: string): Doc {
         if (k?.index !== next || !Number.isInteger(k.duration) || k.duration < 1) bad('bad keyframe')
         next += k.duration
         checkItems(k.items, 0)
+        if (k.label !== undefined && typeof k.label !== 'string') bad('bad frame label')
         const t = k.tween
         if (t !== undefined && (t?.kind !== 'motion' || !num(t.ease) || !num(t.times) || !['auto', 'none', 'cw', 'ccw'].includes(t.rotate) || typeof t.scale !== 'boolean')) bad('bad tween')
       }

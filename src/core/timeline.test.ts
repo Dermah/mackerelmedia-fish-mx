@@ -3,7 +3,7 @@ import { rectCmds } from './geom'
 import { emptyDoc, parseDoc, timelineOf, type Doc, type Layer, type Loc, type Shape } from './model'
 
 const at: Loc = { scene: 0, layer: 0, frame: 0 }
-import { addFolder, blockEnd, folded, addLayer, reverseFrames, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
+import { setLabel, addFolder, blockEnd, folded, addLayer, reverseFrames, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
 
 const art = [{ type: 'shape' as const, id: 's', paths: [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 1, y: 1 }), fill: '#f00' }] }]
 const base: Layer = { ...emptyDoc().scenes[0].timeline.layers[0], keyframes: [{ index: 0, duration: 1, items: art }] }
@@ -142,4 +142,12 @@ test('layer folders: add, move in and out, collapse, delete with contents', () =
   d = deleteLayer(d, at, 2)
   expect(names(d)).toEqual(['Layer 2', 'Layer 3'])
   expect(parseDoc(JSON.stringify(addFolder(d, at, 0))).scenes[0].timeline.layers[0].kind).toBe('folder')
+})
+
+test('frame labels sit on keyframes and can be cleared', () => {
+  const at: Loc = { scene: 0, layer: 0, frame: 0 }
+  let d = setLabel(emptyDoc(), at, 'intro')
+  expect(timelineOf(d, at)!.layers[0].keyframes[0].label).toBe('intro')
+  d = setLabel(d, at, '')
+  expect('label' in timelineOf(d, at)!.layers[0].keyframes[0]).toBe(false)
 })

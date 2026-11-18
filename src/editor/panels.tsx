@@ -16,7 +16,7 @@ import { fillCss, isGradient } from '../core/fill'
 import { signal } from '@preact/signals'
 import type { Instance, Text } from '../core/model'
 import { fonts } from '../core/text'
-import { setTween } from '../core/timeline'
+import { setLabel, setTween } from '../core/timeline'
 import { defaultTween, type Tween } from '../core/tween'
 import { keyframeAt } from '../core/model'
 import { goScene, activeColor, baseItems, canEdit, commit, committed, doc, editItems, editSymbol, frameFocus, items, layers, textStyle, loc, parents, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
@@ -47,7 +47,8 @@ function FrameProps() {
     <div class="props">
       <div class="props-item">
         <Icon name="layer" />
-        <div><b>Frame</b><br /><input class="field" style="width:84px" placeholder="<Frame Label>" aria-label="Frame label" disabled /></div>
+        <div><b>Frame</b><br /><input class="field" style="width:84px" placeholder="<Frame Label>" aria-label="Frame label" disabled={!k} value={k?.label ?? ''}
+          onChange={(e) => k && commit(setLabel(committed.value, { ...loc.value, frame: k.index }, e.currentTarget.value.trim()))} /></div>
       </div>
       <div class="props-fields">
         <label>Tween:</label>

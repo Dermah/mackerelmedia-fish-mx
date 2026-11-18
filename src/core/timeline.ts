@@ -233,3 +233,10 @@ export function reverseFrames(doc: Doc, at: Loc, r: FrameRange): Doc {
   const clip = copyFrames(doc, at, r).map((l) => rebuild(l, cellsOf(l).reverse()))
   return pasteFrames(doc, at, r.l0, r.f0, clip)
 }
+
+/** Sets (or with '' removes) the label on the keyframe under `at.frame` on layer `at.layer`. */
+export const setLabel = (doc: Doc, at: Loc, label: string): Doc =>
+  updateLayer(doc, at, at.layer, (l) => {
+    const k = keyframeAt(l, at.frame)
+    return { ...l, keyframes: l.keyframes.map((x) => (x !== k ? x : label ? { ...x, label } : (({ label: _, ...rest }) => rest)(x))) }
+  })

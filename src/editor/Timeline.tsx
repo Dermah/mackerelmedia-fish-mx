@@ -236,7 +236,7 @@ export function Timeline() {
                     <i
                       class={'span' + (hasArt(k.items) ? ' filled' : '') + (k.duration > 1 ? ' long' : '') + (k.tween ? (tweenEnd(l, k) ? ' tween' : ' tween broken') : '')}
                       style={`left:calc(${k.index} * var(--fw));width:calc(${k.duration} * var(--fw))`}
-                    />
+                    >{k.label && <b class="span-label" title={k.label}>{k.label}</b>}</i>
                   ))}
                   {i >= r.l0 && i <= r.l1 && (
                     <i class="cell-sel" style={`left:calc(${r.f0} * var(--fw));width:calc(${r.f1 - r.f0 + 1} * var(--fw))`} onPointerDown={startFrameDrag} />
