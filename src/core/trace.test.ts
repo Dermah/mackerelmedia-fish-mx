@@ -12,3 +12,21 @@ test('tracing a mask finds its outer edge and its holes', () => {
   const corners = (i: number) => cmds.slice(i * 5, i * 5 + 4).map((c) => `${c[1]},${c[2]}`).sort()
   expect([corners(0), corners(1)].sort()).toEqual([['0,0', '0,4', '4,0', '4,4'], ['1,1', '1,3', '3,1', '3,3']].sort())
 })
+
+test('Trace Bitmap groups close colours, folds specks into their surroundings, and outlines each colour', async () => {
+  const { traceColors } = await import('./trace')
+  const w = 20, h = 10
+  const px = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4
+      const left = x < 10
+      px.set(left ? [250, 0, 0, 255] : [0, 0, 250, 255], i)
+      if (left && x % 2) px[i] = 240 // near-red: same colour at threshold 30
+      if (x === 15 && y === 5) px.set([0, 255, 0, 255], i) // a one-pixel speck
+    }
+  const out = traceColors(px, w, h, 30, 4)
+  expect(out.map((c) => c.color)).toEqual(['#f5' + '0000', '#0000fa'])
+  expect(out.map((c) => c.loops.length)).toEqual([1, 1]) // the speck joined the blue
+  expect(traceColors(px, w, h, 30, 1).length).toBe(3)
+})

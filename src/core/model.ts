@@ -34,7 +34,11 @@ export type Text = {
   /** Extra space between letters, in pixels (Text > Tracking). */
   tracking?: number
 }
-export type Item = Shape | Group | Instance | Text // grows: Bitmap
+/** A placed imported image, top-left at the matrix origin, drawn at the bitmap's pixel size. */
+export type BitmapItem = { type: 'bitmap'; id: string; bitmapId: string; matrix: Matrix; pivot?: Point; locked?: boolean }
+export type Item = Shape | Group | Instance | Text | BitmapItem
+/** An imported image in the Library, kept in the document as a data URL so files stay self-contained. */
+export type Bitmap = { id: string; name: string; src: string; width: number; height: number }
 
 export type SymbolKind = 'graphic' | 'movieclip' | 'button'
 export type Sym = { id: string; name: string; kind: SymbolKind; timeline: Timeline }
@@ -62,7 +66,8 @@ export type Doc = {
   height: number
   fps: number
   background: string
-  library: Record<string, Sym> // grows: bitmaps, sounds
+  library: Record<string, Sym> // grows: sounds
+  bitmaps?: Record<string, Bitmap>
   scenes: Scene[]
 }
 
@@ -166,6 +171,10 @@ export function parseDoc(text: string): Doc {
   if (!(d.width > 0) || !(d.height > 0) || !(d.fps > 0) || !num(d.width + d.height + d.fps)) bad('bad document size or frame rate')
   if (typeof d.background !== 'string' || !/^#[0-9a-f]{6}$/i.test(d.background)) bad('bad background colour')
   const library = d.library && typeof d.library === 'object' && !Array.isArray(d.library) ? d.library : bad('bad library')
+  const bitmaps = d.bitmaps === undefined ? {} : d.bitmaps && typeof d.bitmaps === 'object' && !Array.isArray(d.bitmaps) ? d.bitmaps : bad('bad bitmaps')
+  for (const [id, b] of Object.entries<any>(bitmaps))
+    // only embedded images: a web address would be fetched just by opening the file
+    if (b?.id !== id || typeof b.name !== 'string' || typeof b.src !== 'string' || !/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]*$/.test(b.src) || !(b.width > 0) || !(b.height > 0) || !num(b.width + b.height)) bad('bad bitmap')
 
   const checkItems = (items: unknown, depth: number) => {
     if (depth > 32) bad('groups nested too deeply')
@@ -199,6 +208,8 @@ export function parseDoc(text: string): Doc {
         const e = item.effect
         const hex = (c: unknown) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
         if (e !== undefined && !(['brightness', 'alpha'].includes(e?.kind) ? num(e.amount) : e?.kind === 'tint' ? num(e.amount) && hex(e.color) : e?.kind === 'advanced' && Array.isArray(e.ct) && e.ct.length === 8 && e.ct.every(num))) bad('bad colour effect')
+      } else if (item.type === 'bitmap') {
+        if (!Object.hasOwn(bitmaps, item.bitmapId)) bad('missing bitmap')
       } else bad('unknown item type')
     }
   }

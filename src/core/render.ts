@@ -1,4 +1,4 @@
-import { keyframeAt, type Cmd, type Doc, type Instance, type Item, type Path, type Sym, type Timeline } from './model'
+import { keyframeAt, type BitmapItem, type Cmd, type Doc, type Instance, type Item, type Path, type Sym, type Timeline } from './model'
 import { blockEnd, parentOf, timelineLength } from './timeline'
 import { itemsAt } from './tween'
 import { drawText, textSize } from './text'
@@ -69,6 +69,51 @@ export const symbolFrame = (sym: Sym, inst: Instance, local: number) =>
   // Graphics play in step with their parent; movie clips sit on their first frame in the editor.
   sym.kind === 'graphic' ? ((inst.firstFrame ?? 0) + local) % Math.max(1, timelineLength(sym.timeline)) : 0
 
+// Decoded images by data URL. Drawing starts the decode; `onImageLoad` redraws once it is ready.
+const images = new Map<string, HTMLImageElement>()
+export const imageLoads = { onload: () => {} }
+/** The decoded image for a bitmap, or null while it is still loading. */
+export function bitmapImage(src: string): HTMLImageElement | null {
+  let img = images.get(src)
+  if (!img) {
+    img = new Image()
+    img.onload = () => imageLoads.onload()
+    img.src = src
+    images.set(src, img)
+  }
+  return img.complete && img.naturalWidth ? img : null
+}
+
+function drawBitmap(ctx: CanvasRenderingContext2D, doc: Doc, item: BitmapItem, opts: DrawOptions) {
+  const b = doc.bitmaps?.[item.bitmapId]
+  if (!b) return
+  if (opts.color) {
+    // outline mode: the image's box
+    ctx.strokeStyle = opts.color
+    ctx.lineWidth = 1 / Math.sqrt(Math.abs(ctx.getTransform().a * ctx.getTransform().d - ctx.getTransform().b * ctx.getTransform().c) || 1)
+    return ctx.strokeRect(0, 0, b.width, b.height)
+  }
+  const img = bitmapImage(b.src)
+  if (!img) return
+  if (!opts.ct) return ctx.drawImage(img, 0, 0, b.width, b.height)
+  // a colour effect from an enclosing instance: recolour a copy pixel by pixel
+  const c = document.createElement('canvas')
+  ;[c.width, c.height] = [b.width, b.height]
+  const g = c.getContext('2d')!
+  g.drawImage(img, 0, 0)
+  const data = g.getImageData(0, 0, b.width, b.height)
+  const [rm, gm, bm, am, ro, go, bo, ao] = opts.ct
+  const d = data.data
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = d[i] * rm + ro
+    d[i + 1] = d[i + 1] * gm + go
+    d[i + 2] = d[i + 2] * bm + bo
+    d[i + 3] = d[i + 3] * am + ao
+  }
+  g.putImageData(data, 0, 0)
+  ctx.drawImage(c, 0, 0)
+}
+
 /** Draws a container's items. `local` is how many frames the enclosing keyframe has been showing. */
 export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[], opts: DrawOptions = {}, local = 0, depth = 0) {
   const { moved } = opts
@@ -90,6 +135,7 @@ export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[]
       ctx.transform(...item.matrix)
       if (item.type === 'group') drawItems(ctx, doc, item.items, opts, local, depth + 1)
       else if (item.type === 'text') drawText(ctx, item, opts.ct)
+      else if (item.type === 'bitmap') drawBitmap(ctx, doc, item, opts)
       else {
         const sym = doc.library[item.symbolId]
         // depth guard: a damaged file could have a symbol that contains itself
@@ -181,8 +227,9 @@ function hitItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[], x: num
     const sym = item.type === 'instance' && doc.library[item.symbolId]
     let hit = false
     if (item.type === 'group') hit = hitItems(ctx, doc, item.items, x, y, depth + 1)
-    else if (item.type === 'text') {
-      const { w, h } = textSize(item)
+    else if (item.type === 'text' || item.type === 'bitmap') {
+      const b = item.type === 'bitmap' ? doc.bitmaps?.[item.bitmapId] : null
+      const { w, h } = item.type === 'text' ? textSize(item) : { w: b?.width ?? 0, h: b?.height ?? 0 }
       ctx.beginPath()
       ctx.rect(0, 0, w, h)
       hit = ctx.isPointInPath(x, y)

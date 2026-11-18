@@ -258,3 +258,46 @@ export function AboutDialog() {
     </div>
   )
 }
+
+type TraceDone = (threshold: number, minArea: number, smooth: number) => void
+const tracing = signal<TraceDone | null>(null)
+/** Modify > Trace Bitmap: Flash MX's options (Corner Threshold left out). */
+export const askTrace = (done: TraceDone) => (tracing.value = done)
+const curveFits: [string, number][] = [['Pixels', 0.4], ['Very Tight', 0.7], ['Tight', 1], ['Normal', 1.5], ['Smooth', 2.5], ['Very Smooth', 4]]
+
+export function TraceDialog() {
+  const done = tracing.value
+  if (!done) return null
+  const close = () => (tracing.value = null)
+  const submit = (e: Event) => {
+    e.preventDefault()
+    const data = new FormData(e.currentTarget as HTMLFormElement)
+    const threshold = +data.get('threshold')!, area = +data.get('area')!
+    close()
+    if (threshold >= 1 && threshold <= 500 && area >= 1 && area <= 1000) done(threshold, Math.round(area), +data.get('fit')!)
+    else alert('Color Threshold must be 1 to 500 and Minimum Area 1 to 1000.')
+  }
+  return (
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Trace Bitmap" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && close())}>
+      <form class="dialog" onSubmit={submit}>
+        <div class="titlebar">
+          <span>Trace Bitmap</span>
+          <span class="spacer" />
+          <i class="wbtn" role="button" aria-label="Close" onClick={close}>×</i>
+        </div>
+        <div class="dialog-body">
+          <label for="tb-threshold">Color Threshold:</label>
+          <input id="tb-threshold" class="field" name="threshold" type="number" min="1" max="500" size={5} value={100} ref={(el) => el?.select()} />
+          <label for="tb-area">Minimum Area:</label>
+          <span><input id="tb-area" class="field" name="area" type="number" min="1" max="1000" size={5} value={8} /> pixels</span>
+          <label for="tb-fit">Curve Fit:</label>
+          <select id="tb-fit" class="field" name="fit">{curveFits.map(([n, v]) => <option value={v} selected={n === 'Normal'}>{n}</option>)}</select>
+          <div class="dialog-buttons">
+            <button class="btn" type="submit">OK</button>
+            <button class="btn" type="button" onClick={close}>Cancel</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  )
+}

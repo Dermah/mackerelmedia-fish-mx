@@ -172,8 +172,9 @@ function hitPath(p: Path, pt: Point, reach: number) {
 function hitAny(list: Item[], pt: Point, reach: number, depth = 0): boolean {
   return list.some((item) => {
     if (item.type === 'shape') return item.paths.some((p) => hitPath(p, pt, reach))
-    if (item.type === 'text') {
-      const q = apply(invert(item.matrix), pt), { w, h } = textSize(item)
+    if (item.type === 'text' || item.type === 'bitmap') {
+      const b = item.type === 'bitmap' ? doc.value.bitmaps?.[item.bitmapId] : null
+      const q = apply(invert(item.matrix), pt), { w, h } = item.type === 'text' ? textSize(item) : { w: b?.width ?? 0, h: b?.height ?? 0 }
       return q.x > -reach && q.y > -reach && q.x < w + reach && q.y < h + reach
     }
     const sym = item.type === 'instance' ? doc.value.library[item.symbolId] : null
@@ -481,7 +482,7 @@ const arrow: StageTool = {
       mode = 'marquee'
       return
     }
-    if (double && 'type' in h) return h.type === 'text' ? editText(h) : enterEdit(h) // double-click a group or symbol: edit it in place
+    if (double && 'type' in h && h.type !== 'bitmap') return h.type === 'text' ? editText(h) : enterEdit(h) // double-click a group or symbol: edit it in place
     if (!double && !e.shift && 'cmds' in h && h.stroke && !selection.value.has(h.id)) {
       const reach = touchReach() * 1.5
       const pts = anchorPoints(h.cmds)

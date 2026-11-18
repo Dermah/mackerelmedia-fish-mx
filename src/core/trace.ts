@@ -51,3 +51,48 @@ export function outlineCmds(loops: Point[][], tol: number, toLocal: (p: Point) =
     }), ['Z'] as Cmd]
   })
 }
+
+/**
+ * Trace Bitmap: pixels whose colours differ by at most `threshold` (the sum of the red, green and blue
+ * differences) share a colour; areas smaller than `minArea` pixels join a neighbouring colour; then
+ * each colour's areas are outlined. Transparent pixels stay empty. At most 64 colours.
+ */
+export function traceColors(rgba: Uint8ClampedArray, w: number, h: number, threshold: number, minArea: number): { color: string; loops: Point[][] }[] {
+  const label = new Int32Array(w * h).fill(-1)
+  const seeds: number[][] = [], sums: number[][] = []
+  for (let i = 0; i < w * h; i++) {
+    if (rgba[i * 4 + 3] < 128) continue
+    const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2]
+    let best = -1, bestD = Infinity
+    for (let c = 0; c < seeds.length; c++) {
+      const d = Math.abs(seeds[c][0] - r) + Math.abs(seeds[c][1] - g) + Math.abs(seeds[c][2] - b)
+      if (d < bestD) (best = c), (bestD = d)
+    }
+    if (bestD > threshold && seeds.length < 64) (best = seeds.length), seeds.push([r, g, b]), sums.push([0, 0, 0, 0])
+    label[i] = best
+    sums[best][0] += r, sums[best][1] += g, sums[best][2] += b, sums[best][3]++
+  }
+  // small areas take the colour of a pixel just outside them
+  const seen = new Uint8Array(w * h)
+  for (let i = 0; i < w * h; i++) {
+    if (seen[i] || label[i] < 0) continue
+    const area = [i], c = label[i]
+    seen[i] = 1
+    let outside = -1
+    for (let n = 0; n < area.length; n++) {
+      const p = area[n], x = p % w
+      for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
+        if (q < 0 || q >= w * h) continue
+        if (label[q] === c) !seen[q] && ((seen[q] = 1), area.push(q))
+        else if (label[q] >= 0) outside = label[q]
+      }
+    }
+    if (area.length < minArea && outside >= 0) for (const p of area) label[p] = outside
+  }
+  const hex = (v: number) => Math.round(v).toString(16).padStart(2, '0')
+  return seeds.flatMap((_, c) => {
+    const [r, g, b, n] = sums[c]
+    if (!label.includes(c)) return []
+    return [{ color: '#' + hex(r / n) + hex(g / n) + hex(b / n), loops: traceMask((x, y) => label[y * w + x] === c, w, h) }]
+  })
+}

@@ -1,25 +1,26 @@
 import { encodeGif } from '../core/gif'
 import { drawTimeline } from '../core/render'
-import { wouldNest, arrange, breakApart, clipDoc, convertToSymbol, copyItems, copyTimeline, usedSymbols, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
+import { wouldNest, arrange, breakApart, clipDoc, convertToSymbol, copyItems, copyTimeline, usedSymbols, usedBitmaps, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
 import { viewCentre } from './Stage'
 import { showContext, type Runs } from './MenuBar'
 import { addScene, removeScene } from '../core/scenes'
 import { textSizes } from './menus'
 import { drawText, fonts, letters, textSize } from '../core/text'
-import { outlineCmds, traceMask } from '../core/trace'
+import { outlineCmds, traceColors, traceMask } from '../core/trace'
+import { bitmapImage } from '../core/render'
 import { mergeAdd } from '../core/merge'
 import { bounds, neighbours, smoothCmds, straightenCmds } from '../core/geom'
 import { tweenEnd } from '../core/tween'
 import { finishPen, penBusy, showShapeHints } from './stageTools'
 import { publish, testing } from './TestMovie'
-import { apply, multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
+import { identity, apply, multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
 import { keyframeAt, emptyDoc, getItems, getPaths, type Path, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect, type Sym } from '../core/model'
 import { addMotionGuide, parentOf, setLayerKind, setHints, addFolder, setLayers, addLayer, reverseFrames, layerLength, timelineLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
-import { askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './Dialog'
+import { askTrace, askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool, items, enterEdit, snapOn, textStyle, floatPaths,
-  lasso, goScene, playAllScenes, macTheme, multiSel, editMulti, transformMulti,
+  canEdit, lasso, goScene, playAllScenes, macTheme, multiSel, editMulti, transformMulti,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -37,7 +38,7 @@ const deselect = () => (selection.value = new Set())
 
 // The stage clipboard. Copies also go to the system clipboard as a small Fish MX document (the items
 // and the symbols they use), so they can be pasted into another tab; pasting checks it like a file.
-let clip: { items: Item[]; box: Rect; library: Doc['library'] } | null = null
+let clip: { items: Item[]; box: Rect; library: Doc['library']; bitmaps?: Doc['bitmaps'] } | null = null
 const CLIP = '{"fishClip":1,'
 const clipText = () => clip && CLIP + JSON.stringify(clipDoc(committed.value, clip.items)).slice(1)
 /** Reads clipboard text written by clipText (from any document); false if it isn't one. */
@@ -48,7 +49,7 @@ function takeClip(text: string) {
     const items = d.scenes[0].timeline.layers[0].keyframes[0].items
     const ids = new Set(items.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
     const box = selectionBounds(d, items, ids)
-    if (box) clip = { items, box, library: d.library }
+    if (box) clip = { items, box, library: d.library, bitmaps: d.bitmaps }
     return !!box
   } catch {
     return false // not valid: ignore it
@@ -62,17 +63,18 @@ const picked = () => {
 }
 const copy = () => {
   const box = selectionBounds(committed.value, baseItems.value, selection.value)
-  if (box) clip = { items: picked(), box, library: committed.value.library }
+  if (box) clip = { items: picked(), box, library: committed.value.library, bitmaps: committed.value.bitmaps }
 }
 const cut = () => (copy(), clear())
 /** Adds copies of `src` moved by (dx, dy) on top, and selects them. */
-const place = (src: Item[], dx: number, dy: number, library: Doc['library'] = {}) => {
+const place = (src: Item[], dx: number, dy: number, library: Doc['library'] = {}, bitmaps: Doc['bitmaps'] = {}) => {
   const fresh = copyItems(src)
   const ids = new Set(fresh.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
   const moved = transformSelection(fresh, ids, translation(dx, dy))
   const drawn = moved.flatMap((i) => (i.type === 'shape' ? i.paths : []))
-  // symbols the pasted items use that this document lacks come along (ones it has stay as they are)
-  let d = { ...committed.value, library: { ...usedSymbols({ ...committed.value, library }, moved), ...committed.value.library } }
+  // symbols and bitmaps the pasted items use that this document lacks come along (ones it has stay as they are)
+  const from = { ...committed.value, library, bitmaps: { ...bitmaps, ...committed.value.bitmaps } }
+  let d: Doc = { ...committed.value, library: { ...usedSymbols(from, moved), ...committed.value.library }, bitmaps: { ...usedBitmaps(from, moved), ...committed.value.bitmaps } }
   d = drawn.length ? setPaths(d, loc.value, [...basePaths.value, ...drawn]) : d
   d = setItems(d, loc.value, [...getItems(d, loc.value)!, ...moved.filter((i) => i.type !== 'shape')])
   commit(d)
@@ -82,7 +84,7 @@ const place = (src: Item[], dx: number, dy: number, library: Doc['library'] = {}
 const paste = (inPlace: boolean) => () => {
   if (!clip) return
   const c = inPlace ? null : viewCentre()
-  place(clip.items, c ? c.x - clip.box.x - clip.box.w / 2 : 0, c ? c.y - clip.box.y - clip.box.h / 2 : 0, clip.library)
+  place(clip.items, c ? c.x - clip.box.x - clip.box.w / 2 : 0, c ? c.y - clip.box.y - clip.box.h / 2 : 0, clip.library, clip.bitmaps)
 }
 // Keyboard copy and paste go through the browser's copy/paste events, which reach the system
 // clipboard even over plain HTTP; the menu items ask the browser to raise those events.
@@ -303,6 +305,35 @@ function breakText(texts: Text[]) {
   } else edit(list)
   selection.value = out
 }
+/** Modify > Trace Bitmap: the selected bitmaps become filled shapes, one colour per area. */
+const traceBitmap = () => {
+  const picked = baseItems.value.filter((i) => i.type === 'bitmap' && selection.value.has(i.id))
+  if (!picked.length) return alert('Select a bitmap on the stage first.')
+  askTrace((threshold, minArea, smooth) => {
+    const traced: Path[] = []
+    for (const item of picked) {
+      const b = item.type === 'bitmap' && committed.value.bitmaps?.[item.bitmapId]
+      const img = b && bitmapImage(b.src)
+      if (!b || !img) continue
+      // shortcut: big images are traced at most 400 pixels across, to keep it quick on a phone; trace finer if asked for
+      const k = Math.min(1, 400 / Math.max(b.width, b.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(b.width * k))
+      canvas.height = Math.max(1, Math.round(b.height * k))
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+      const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+      for (const { color, loops } of traceColors(px, canvas.width, canvas.height, threshold, Math.max(1, Math.round(minArea * k * k)))) {
+        const cmds = outlineCmds(loops, smooth, (p) => apply(item.matrix, { x: p.x / k, y: p.y / k }))
+        if (cmds.length) traced.push({ id: newId(), cmds, fill: color })
+      }
+    }
+    const d = setItems(committed.value, loc.value, baseItems.value.filter((i) => !picked.includes(i)))
+    const merged = mergeAdd(getPaths(d, loc.value), traced)
+    commit(setPaths(d, loc.value, merged))
+    selection.value = new Set(traced.filter((p) => merged.some((q) => q.id === p.id)).map((p) => p.id))
+  })
+}
 const release = (instances: boolean) => () => {
   const texts = baseItems.value.filter((i): i is Text => i.type === 'text' && selection.value.has(i.id))
   if (texts.length && instances) return breakText(texts)
@@ -382,6 +413,40 @@ const exportMovie = () => {
   a.download = 'Untitled-1.gif'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+/** File > Import (onto the stage at the top-left, and into the Library) and Import to Library: PNG, JPEG, GIF or WebP images. */
+const importImage = (toStage: boolean) => () => {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'image/png,image/jpeg,image/gif,image/webp'
+  input.multiple = true
+  input.onchange = async () => {
+    let d = committed.value
+    const placed: Item[] = []
+    for (const file of input.files ?? []) {
+      const src = await new Promise<string>((ok) => {
+        const r = new FileReader()
+        r.onload = () => ok(String(r.result))
+        r.onerror = () => ok('')
+        r.readAsDataURL(file)
+      })
+      const img = new Image()
+      img.src = src
+      const ok = /^data:image\/(png|jpeg|gif|webp);base64,/.test(src) && (await img.decode().then(() => true, () => false))
+      if (!ok) {
+        alert(`"${file.name}" could not be read as a PNG, JPEG, GIF or WebP image.`)
+        continue
+      }
+      const id = newId()
+      d = { ...d, bitmaps: { ...d.bitmaps, [id]: { id, name: file.name, src, width: img.naturalWidth, height: img.naturalHeight } } }
+      placed.push({ type: 'bitmap', id: newId(), bitmapId: id, matrix: identity })
+    }
+    if (!placed.length) return
+    if (toStage && canEdit.value) d = setItems(d, loc.value, [...getItems(d, loc.value)!, ...placed])
+    commit(d)
+    if (toStage && canEdit.value) (selection.value = new Set(placed.map((i) => i.id))), (tool.value = 'arrow')
+  }
+  input.click()
 }
 const save = () => {
   savedDoc = committed.value
@@ -505,6 +570,9 @@ export const actions: Record<string, () => void> = {
   Revert: revert,
   'Export Image...': exportImage,
   'Export Movie...': exportMovie,
+  'Import...': importImage(true),
+  'Import to Library...': importImage(false),
+  'Trace Bitmap...': traceBitmap,
   'About Mackerelmedia Fish MX': showAbout,
   ...Object.fromEntries(fonts.map((f) => [f, setText({ font: f })])),
   ...Object.fromEntries(textSizes.map((n) => [String(n), setText({ size: n })])),
@@ -670,6 +738,7 @@ addEventListener('keydown', (e) => {
     : k === ',' ? stepBy(-1)
     : k === '.' ? stepBy(1)
     : ctrl && e.altKey && k === 'r' ? rewind
+    : ctrl && k === 'r' ? importImage(true)
     :
     ctrl && k === 'z' ? (e.shiftKey ? redo : undo)
     : ctrl && k === 'y' ? redo

@@ -45,6 +45,10 @@ const timelineItems = (t: Timeline, frame: number) => [...t.layers].reverse().fl
 export function itemBounds(doc: Doc, item: Item, depth = 0): Rect | null {
   if (isShape(item)) return unite(item.paths.map((p) => bounds(p.cmds)))
   if (item.type === 'text') return transformRect({ x: 0, y: 0, ...textSize(item) }, item.matrix)
+  if (item.type === 'bitmap') {
+    const b = doc.bitmaps?.[item.bitmapId]
+    return b ? transformRect({ x: 0, y: 0, w: b.width, h: b.height }, item.matrix) : null
+  }
   const sym = item.type === 'instance' ? doc.library[item.symbolId] : null
   const inner = item.type === 'group' ? item.items : sym && depth < 12 ? timelineItems(sym.timeline, 0) : []
   const box = unite(inner.map((i) => itemBounds(doc, i, depth + 1)))
@@ -169,9 +173,26 @@ export function usedSymbols(doc: Doc, items: Item[]): Doc['library'] {
   visit(items)
   return out
 }
-/** Copied items as a small document of their own (plus the symbols they use), for the system clipboard. */
+/** The bitmaps `items` use, directly or inside groups and the symbols they use. */
+export function usedBitmaps(doc: Doc, items: Item[]): NonNullable<Doc['bitmaps']> {
+  const out: NonNullable<Doc['bitmaps']> = {}
+  const visit = (list: Item[]): void =>
+    list.forEach((i) => (i.type === 'group' ? visit(i.items) : i.type === 'bitmap' && doc.bitmaps?.[i.bitmapId] ? (out[i.bitmapId] = doc.bitmaps[i.bitmapId]) : undefined))
+  visit(items)
+  for (const s of Object.values(usedSymbols(doc, items))) for (const l of s.timeline.layers) for (const k of l.keyframes) visit(k.items)
+  return out
+}
+/** How many times a bitmap is placed anywhere in the document. */
+export const bitmapUses = (doc: Doc, id: string) => {
+  let n = 0
+  const visit = (list: Item[]): void => list.forEach((i) => (i.type === 'group' ? visit(i.items) : i.type === 'bitmap' && i.bitmapId === id && n++))
+  for (const t of [...doc.scenes.map((s) => s.timeline), ...Object.values(doc.library).map((s) => s.timeline)]) for (const l of t.layers) for (const k of l.keyframes) visit(k.items)
+  return n
+}
+/** Copied items as a small document of their own (plus the symbols and bitmaps they use), for the system clipboard. */
 export const clipDoc = (doc: Doc, items: Item[]): Doc => ({
   ...doc,
   library: usedSymbols(doc, items),
+  bitmaps: usedBitmaps(doc, items),
   scenes: [{ name: 'Clipboard', timeline: { layers: [newLayer('Layer 1', 1, items)] } }],
 })

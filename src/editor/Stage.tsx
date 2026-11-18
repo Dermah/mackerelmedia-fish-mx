@@ -8,6 +8,7 @@ import { drawItems, drawTimeline } from '../core/render'
 import { editMulti, multiRange, multiSel, canEdit, frameFocus, viewOutlines, hideEdges, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, onionRange, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { fontCss } from '../core/text'
 import { scaleOf } from '../core/matrix'
+import { imageLoads } from '../core/render'
 import { drawOverlay, finishText, pickLayer, selectAt, snapped, tools, overlayTick, transformCursor, arrowCursor, lassoHover, showShapeHints, type ToolEvent } from './stageTools'
 
 // Diagnostic readout for problems that only show on a real device: open the app with ?debug.
@@ -268,3 +269,6 @@ export function Stage() {
     </div>
   )
 }
+
+// an imported image finished decoding: draw it
+imageLoads.onload = () => overlayTick.value++

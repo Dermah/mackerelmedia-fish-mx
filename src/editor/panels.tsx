@@ -2,11 +2,12 @@ import { showContext } from './MenuBar'
 import { askDocument } from './Dialog'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { itemBounds, selectionBounds, symbolUses, transformSelection, wouldNest } from '../core/items'
+import { bitmapUses, itemBounds, selectionBounds, symbolUses, transformSelection, wouldNest } from '../core/items'
 import { identity, scaleAbout, translation } from '../core/matrix'
 import { newId } from '../core/model'
-import { drawTimeline } from '../core/render'
+import { drawItems } from '../core/render'
 import { actions, duplicateSymbol, insertScene, swapSymbol } from './commands'
+import { overlayTick } from './stageTools'
 import { duplicateScene, moveScene, renameScene } from '../core/scenes'
 import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
@@ -14,7 +15,7 @@ import { Icon } from './icons'
 import type { ColorEffect } from '../core/color'
 import { fillCss, isGradient } from '../core/fill'
 import { signal } from '@preact/signals'
-import type { Instance, Text } from '../core/model'
+import type { Instance, Item, Text } from '../core/model'
 import { fonts } from '../core/text'
 import { setLabel, setScript, setTween } from '../core/timeline'
 import { parseScript } from '../core/script'
@@ -181,7 +182,8 @@ function Properties() {
   }
   const only = sel.length ? null : picked.length === 1 ? picked[0] : null
   const sym = only?.type === 'instance' ? d.library[only.symbolId] : null
-  const title = sym ? kindNames[sym.kind] : only ? 'Group' : sel.length || picked.length ? (picked.length ? 'Mixed' : 'Shape') : toolName
+  const bmp = only?.type === 'bitmap' ? d.bitmaps?.[only.bitmapId] : null
+  const title = sym ? kindNames[sym.kind] : bmp ? 'Bitmap' : only ? 'Group' : sel.length || picked.length ? (picked.length ? 'Mixed' : 'Shape') : toolName
   const box = selectionBounds(d, items.value, selection.value)
   const showStroke = sel.length > 0 || (!picked.length && !!toolName)
   const showFill = sel.length ? sel.some((p) => p.fill) : !picked.length && (tool.value === 'oval' || tool.value === 'rect')
@@ -190,7 +192,7 @@ function Properties() {
       <div class="props-item">
         <Icon name={box ? 'symbol' : 'pencil'} />
         <div>
-          <b>{title}</b><br />{sym ? `Instance of: ${sym.name}` : box ? '' : 'Tool'}
+          <b>{title}</b><br />{sym ? `Instance of: ${sym.name}` : bmp ? bmp.name : box ? '' : 'Tool'}
           {sym && <><br /><button class="btn" style="padding:0 6px;margin-top:2px" onClick={(e) => swapSymbol(e)}>Swap...</button></>}
         </div>
       </div>
@@ -264,9 +266,13 @@ const kindNames = { movieclip: 'Movie Clip', graphic: 'Graphic', button: 'Button
 function Library() {
   const d = doc.value
   const syms = Object.values(d.library)
+  const bitmaps = Object.values(d.bitmaps ?? {})
   const [pickedId, setPicked] = useState<string | null>(null)
   const picked = (pickedId && d.library[pickedId]) || null
+  const pickedBitmap = (pickedId && d.bitmaps?.[pickedId]) || null
   const preview = useRef<HTMLCanvasElement>(null)
+  // what dragging an entry onto the stage places
+  const itemFor = (id: string): Item => (d.bitmaps?.[id] ? { type: 'bitmap', id: newId(), bitmapId: id, matrix: identity } : { type: 'instance', id: newId(), symbolId: id, matrix: identity })
 
   useEffect(() => {
     const canvas = preview.current!
@@ -274,18 +280,19 @@ function Library() {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
-    const box = picked && itemBounds(d, { type: 'instance', id: '', symbolId: picked.id, matrix: identity })
-    if (!picked || !box) return
+    const item = (picked || pickedBitmap) && itemFor(pickedId!)
+    const box = item && itemBounds(d, item)
+    if (!item || !box) return
     const k = Math.min(1, (canvas.width - 8) / (box.w || 1), (canvas.height - 8) / (box.h || 1))
     ctx.translate(canvas.width / 2 - (box.x + box.w / 2) * k, canvas.height / 2 - (box.y + box.h / 2) * k)
     ctx.scale(k, k)
-    drawTimeline(ctx, d, picked.timeline, 0)
-  }, [picked, d])
+    drawItems(ctx, d, [item])
+  }, [pickedId, d, overlayTick.value])
 
   const place = (id: string, at: { x: number; y: number }) => {
     if (wouldNest(d, id, loc.value.symbol)) return alert('A symbol cannot be placed inside itself.')
     if (!canEdit.value) return
-    const instance = { type: 'instance' as const, id: newId(), symbolId: id, matrix: translation(at.x, at.y) }
+    const instance = { ...itemFor(id), matrix: translation(at.x, at.y) }
     editItems([...baseItems.value, instance], true)
     selection.value = new Set([instance.id])
     tool.value = 'arrow'
@@ -302,6 +309,12 @@ function Library() {
     addEventListener('pointercancel', () => done.abort(), { signal: done.signal })
   }
   const remove = (id = pickedId) => {
+    const bitmap = id ? d.bitmaps?.[id] : null
+    if (bitmap) {
+      if (bitmapUses(d, bitmap.id)) return alert(`"${bitmap.name}" is in use. Delete it from the stage first.`)
+      const { [bitmap.id]: _, ...rest } = committed.value.bitmaps ?? {}
+      return commit({ ...committed.value, bitmaps: rest })
+    }
     const picked = id ? d.library[id] : null
     if (!picked) return
     if (symbolUses(d, picked.id) || loc.value.symbol === picked.id || parents.value.some((p) => p.symbol === picked.id))
@@ -312,7 +325,7 @@ function Library() {
 
   return (
     <div class="library">
-      <div class="library-count">{syms.length} item{syms.length === 1 ? '' : 's'}</div>
+      <div class="library-count">{syms.length + bitmaps.length} item{syms.length + bitmaps.length === 1 ? '' : 's'}</div>
       <canvas class="library-preview" ref={preview} width={200} height={90} />
       <div class="library-head"><span>Name</span><span>Kind</span></div>
       <ul class="list library-list">
@@ -328,11 +341,22 @@ function Library() {
             <span>{kindNames[s.kind]}</span>
           </li>
         ))}
+        {bitmaps.map((b) => (
+          <li
+            class={b.id === pickedId ? 'selected' : ''}
+            onPointerDown={() => startDrag(b.id)}
+            onContextMenu={(e) => (setPicked(b.id), showContext(e, ['Delete'], { Delete: () => remove(b.id) }))}
+          >
+            <Icon name="bitmap" />
+            <span class="tl-name">{b.name}</span>
+            <span>Bitmap</span>
+          </li>
+        ))}
       </ul>
       <div class="tl-foot">
         <button class="tl-btn" title="New Symbol" aria-label="New Symbol" onClick={actions['New Symbol...']}><Icon name="newLayer" /></button>
         <span class="spacer" />
-        <button class="tl-btn" title="Delete" aria-label="Delete Symbol" disabled={!picked} onClick={() => remove()}><Icon name="trash" /></button>
+        <button class="tl-btn" title="Delete" aria-label="Delete Symbol" disabled={!picked && !pickedBitmap} onClick={() => remove()}><Icon name="trash" /></button>
       </div>
     </div>
   )
