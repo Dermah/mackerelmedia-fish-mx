@@ -92,6 +92,13 @@ const layerColors = ['#4f80ff', '#9933cc', '#4fff4f', '#ff800a', '#ff4fff', '#4f
 // Layer folders: a folder is a layer of kind 'folder' with no frames; the layers below it that sit one
 // level deeper (`depth`) are inside it. A folder and its contents form a block that moves and goes together.
 export const isFolder = (l: Layer | undefined) => l?.kind === 'folder'
+/** Folders, masks and guides hold the layers below them that sit one level deeper. */
+export const holdsLayers = (l: Layer | undefined) => l?.kind === 'folder' || l?.kind === 'mask' || l?.kind === 'guide'
+/** The layer holding layer `i` (its folder, mask or guide), or -1. */
+export function parentOf(layers: Layer[], i: number) {
+  for (let j = i - 1; j >= 0; j--) if (depthOf(layers[j]) < depthOf(layers[i])) return j
+  return -1
+}
 const depthOf = (l: Layer | undefined) => l?.depth ?? 0
 /** End (exclusive) of layer `i`'s block: itself and, for a folder, everything inside it. */
 export function blockEnd(layers: Layer[], i: number) {
@@ -125,11 +132,42 @@ export function addFolder(doc: Doc, at: Loc, index: number): Doc {
   return setLayers(doc, at, insert(layers, index, { ...newLayer(`Folder ${nextName(layers, 'Folder')}`), kind: 'folder', keyframes: [] }))
 }
 
-/** Deletes a layer, or a folder with everything in it. A timeline always keeps at least one ordinary layer. */
+/**
+ * Deletes a layer, or a folder with everything in it. Deleting a mask or guide releases the layers inside it.
+ * A timeline always keeps at least one layer that can hold drawing.
+ */
 export function deleteLayer(doc: Doc, at: Loc, index: number): Doc {
   const layers = layersOf(doc, at), end = blockEnd(layers, index)
-  const rest = [...layers.slice(0, index), ...layers.slice(end)]
+  const rest = isFolder(layers[index])
+    ? [...layers.slice(0, index), ...layers.slice(end)]
+    : [...layers.slice(0, index), ...layers.slice(index + 1, end).map((l) => ({ ...l, depth: depthOf(l) - 1 })), ...layers.slice(end)]
   return rest.some((l) => !isFolder(l)) ? setLayers(doc, at, rest) : doc
+}
+
+/** Layer > Guide, Mask or Normal. Making a mask takes in the layer below it, and locks both so the mask shows. */
+export function setLayerKind(doc: Doc, at: Loc, index: number, kind: 'normal' | 'guide' | 'mask'): Doc {
+  let layers = [...layersOf(doc, at)]
+  const was = layers[index]
+  if (isFolder(was)) return doc
+  if (holdsLayers(was) && kind === 'normal') {
+    // the layers it held come out
+    const end = blockEnd(layers, index)
+    layers = layers.map((l, j) => (j > index && j < end ? { ...l, depth: depthOf(l) - 1 } : l))
+  }
+  layers[index] = { ...was, kind, ...(kind === 'mask' && { locked: true }) }
+  const below = layers[index + 1]
+  if (kind === 'mask' && below && blockEnd(layers, index) === index + 1 && depthOf(below) === depthOf(was) && !holdsLayers(below))
+    layers[index + 1] = { ...below, depth: depthOf(was) + 1, locked: true }
+  return setLayers(doc, at, layers)
+}
+
+/** Add Motion Guide: a guide layer above layer `index`, which then follows it. */
+export function addMotionGuide(doc: Doc, at: Loc, index: number): Doc {
+  const layers = layersOf(doc, at), l = layers[index]
+  if (holdsLayers(l)) return doc
+  const end = blockEnd(layers, index)
+  const guide = { ...newLayer(`Guide: ${l.name}`, Math.max(1, layerLength(l))), kind: 'guide' as const, ...(depthOf(l) && { depth: depthOf(l) }) }
+  return setLayers(doc, at, [...layers.slice(0, index), guide, ...layers.slice(index, end).map((x) => ({ ...x, depth: depthOf(x) + 1 })), ...layers.slice(end)])
 }
 
 /**
@@ -141,7 +179,7 @@ export function moveLayer(doc: Doc, at: Loc, from: number, to: number): Doc {
   if (to >= from && to < end) return doc
   const target = layers[to], block = layers.slice(from, end)
   const rest = [...layers.slice(0, from), ...layers.slice(end)], ti = rest.indexOf(target)
-  const into = isFolder(target)
+  const into = holdsLayers(target)
   const shift = (into ? depthOf(target) + 1 : depthOf(target)) - depthOf(block[0])
   rest.splice(into ? ti + 1 : to > from ? blockEnd(rest, ti) : ti, 0, ...block.map((l) => ({ ...l, depth: depthOf(l) + shift })))
   return setLayers(doc, at, rest)

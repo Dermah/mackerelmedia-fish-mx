@@ -3,7 +3,7 @@ import { rectCmds } from './geom'
 import { emptyDoc, parseDoc, timelineOf, type Doc, type Layer, type Loc, type Shape } from './model'
 
 const at: Loc = { scene: 0, layer: 0, frame: 0 }
-import { setLabel, addFolder, blockEnd, folded, addLayer, reverseFrames, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
+import { addMotionGuide, parentOf, setLayerKind, setLabel, addFolder, blockEnd, folded, addLayer, reverseFrames, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
 
 const art = [{ type: 'shape' as const, id: 's', paths: [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 1, y: 1 }), fill: '#f00' }] }]
 const base: Layer = { ...emptyDoc().scenes[0].timeline.layers[0], keyframes: [{ index: 0, duration: 1, items: art }] }
@@ -150,4 +150,19 @@ test('frame labels sit on keyframes and can be cleared', () => {
   expect(timelineOf(d, at)!.layers[0].keyframes[0].label).toBe('intro')
   d = setLabel(d, at, '')
   expect('label' in timelineOf(d, at)!.layers[0].keyframes[0]).toBe(false)
+})
+
+test('masks take in the layer below; motion guides take in the layer they guide; deleting either releases them', () => {
+  const at: Loc = { scene: 0, layer: 0, frame: 0 }
+  const kinds = (d: Doc) => timelineOf(d, at)!.layers.map((l) => '.'.repeat(l.depth ?? 0) + l.kind + (l.locked ? '!' : ''))
+  let d = addLayer(emptyDoc(), at, 0) // Layer 2, Layer 1
+  d = setLayerKind(d, at, 0, 'mask')
+  expect(kinds(d)).toEqual(['mask!', '.normal!'])
+  expect(parentOf(timelineOf(d, at)!.layers, 1)).toBe(0)
+  d = deleteLayer(d, at, 0)
+  expect(kinds(d)).toEqual(['normal!'])
+  d = addMotionGuide(d, at, 0)
+  expect(kinds(d)).toEqual(['guide', '.normal!'])
+  d = setLayerKind(d, at, 0, 'normal')
+  expect(kinds(d)).toEqual(['normal', 'normal!'])
 })

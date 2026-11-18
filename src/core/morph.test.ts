@@ -56,3 +56,24 @@ test('a shape hint decides which point goes where', () => {
   const [, x, y] = morphAt(m1, 1)[0].cmds[0] as [string, number, number]
   expect([x, y]).toEqual([100, 100])
 })
+
+test('a motion tween on a motion guide follows the guide line, and Orient to Path turns with it', () => {
+  // the guide: a half circle from (0,0) over the top to (200,0), centre (100,0), radius 100
+  const arc: Path = { id: 'g', cmds: [['M', 0, 0], ['C', 0, -133.33, 200, -133.33, 200, 0]], stroke: { color: '#000000', width: 1 } }
+  const guide = { index: 0, duration: 11, items: [{ type: 'shape' as const, id: 'gs', paths: [arc] }] }
+  const box = (x: number) => ({ type: 'group' as const, id: 'b', matrix: [1, 0, 0, 1, x, 0] as [number, number, number, number, number, number], items: [] })
+  const layer = {
+    name: 'L', visible: true, locked: false, outline: false, kind: 'normal' as const,
+    keyframes: [
+      { index: 0, duration: 10, items: [box(0)], tween: { ...defaultTween, orient: true } },
+      { index: 10, duration: 1, items: [box(200)] },
+    ],
+  }
+  const mid = itemsAt(layer, layer.keyframes[0], 5, guide)[0]
+  if (mid.type !== 'group') throw new Error('expected the group')
+  expect(mid.matrix[4]).toBeCloseTo(100, 0) // over the top of the arc, not straight across
+  expect(mid.matrix[5]).toBeCloseTo(-100, 0)
+  // it started heading straight up and is now heading right: a quarter turn
+  expect(mid.matrix[0]).toBeCloseTo(0, 1)
+  expect(Math.abs(mid.matrix[1])).toBeCloseTo(1, 1)
+})

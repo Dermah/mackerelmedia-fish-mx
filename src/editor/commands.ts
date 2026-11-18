@@ -13,7 +13,7 @@ import { finishPen, penBusy, showShapeHints } from './stageTools'
 import { publish, testing } from './TestMovie'
 import { apply, multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
 import { keyframeAt, emptyDoc, getItems, getPaths, type Path, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
-import { setHints, addFolder, setLayers, addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
+import { addMotionGuide, parentOf, setLayerKind, setHints, addFolder, setLayers, addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
@@ -397,6 +397,12 @@ const insertLayer = () => {
   commit(addLayer(committed.value, loc.value, loc.value.layer)) // takes the current index, so it becomes current
   selection.value = new Set()
 }
+// Layer > Guide and Mask switch the current layer's kind on and off
+const kindTo = (kind: 'guide' | 'mask') => {
+  stop()
+  const l = layers.value[loc.value.layer]
+  commit(setLayerKind(committed.value, loc.value, loc.value.layer, l?.kind === kind ? 'normal' : kind))
+}
 const insertFolder = () => {
   stop()
   commit(addFolder(committed.value, loc.value, loc.value.layer))
@@ -523,6 +529,14 @@ export const actions: Record<string, () => void> = {
   'Scene...': openPanel('scene'),
   // the same commands under their right-click names
   'Insert Layer': insertLayer,
+  Guide: () => kindTo('guide'),
+  Mask: () => kindTo('mask'),
+  'Show Masking': () => {
+    const ls = layers.value, i = loc.value.layer, m = ls[i]?.kind === 'mask' ? i : parentOf(ls, i)
+    if (ls[m]?.kind === 'mask') commit(setLayers(committed.value, loc.value, ls.map((l, j) => (j === m || parentOf(ls, j) === m ? { ...l, locked: true } : l))))
+  },
+  'Add Motion Guide': () => (stop(), commit(addMotionGuide(committed.value, loc.value, loc.value.layer))),
+  'Motion Guide': () => (stop(), commit(addMotionGuide(committed.value, loc.value, loc.value.layer))),
   'Layer Folder': insertFolder,
   'Insert Folder': insertFolder,
   'Expand All Folders': () => commit(setLayers(committed.value, loc.value, layers.value.map((l) => (l.kind === 'folder' ? { ...l, open: true } : l)))),
@@ -538,6 +552,8 @@ export const checks: Record<string, () => boolean> = {
   'Loop Playback': () => loopPlayback.value,
   'Play All Scenes': () => playAllScenes.value,
   'Show Shape Hints': () => showShapeHints.value,
+  Guide: () => layers.value[loc.value.layer]?.kind === 'guide',
+  Mask: () => layers.value[loc.value.layer]?.kind === 'mask',
   'Windows Classic': () => !macTheme.value,
   'Mac OS X': () => macTheme.value,
   Outlines: () => viewOutlines.value,

@@ -76,7 +76,7 @@ function FrameProps() {
         {tw?.kind === 'motion' && (
           <>
             <label><input type="checkbox" checked={tw.scale} onChange={(e) => patch({ scale: e.currentTarget.checked })} /> Scale</label>
-            <span />
+            <label><input type="checkbox" checked={!!tw.orient} onChange={(e) => patch({ orient: e.currentTarget.checked })} /> Orient to path</label>
             <label>Ease:</label>
             <span>
               <input class="field" type="number" aria-label="Ease" min="-100" max="100" value={tw.ease}

@@ -15,7 +15,7 @@ const edit = (fn: (d: Doc) => Doc) => commit(fn(committed.value))
 const patchLayer = (i: number, patch: Partial<Layer>) => edit((d) => updateLayer(d, loc.value, i, (l) => ({ ...l, ...patch })))
 /** Show, lock and outline on a folder apply to everything inside it too. */
 const patchBlock = (i: number, patch: Partial<Layer>) => {
-  const end = blockEnd(layers.value, i)
+  const end = isFolder(layers.value[i]) ? blockEnd(layers.value, i) : i + 1
   edit((d) => setLayers(d, loc.value, layers.value.map((l, j) => (j >= i && j < end ? { ...l, ...patch } : l))))
 }
 type Flag = 'visible' | 'locked' | 'outline'
@@ -29,7 +29,9 @@ const toggleAll = (key: Flag) => {
 }
 
 const frameMenu = ['Create Motion Tween', '-', 'Cut Frames', 'Copy Frames', 'Paste Frames', 'Clear Frames', 'Select All Frames', '-', 'Insert Frame', 'Remove Frames', '-', 'Insert Keyframe', 'Insert Blank Keyframe', 'Clear Keyframe']
-const layerMenu = ['Insert Layer', 'Delete Layer', '-', 'Insert Folder', 'Expand All Folders', 'Collapse All Folders', '-', 'Layer...']
+const layerMenu = ['Insert Layer', 'Delete Layer', '-', 'Guide', 'Add Motion Guide', '-', 'Mask', 'Show Masking', '-', 'Insert Folder', 'Expand All Folders', 'Collapse All Folders', '-', 'Layer...']
+const kindIcon = (l: Layer, ls: Layer[], i: number): IconName =>
+  l.kind === 'folder' ? 'folder' : l.kind === 'mask' ? 'mask' : l.kind === 'guide' ? (blockEnd(ls, i) > i + 1 ? 'guide' : 'plainGuide') : 'layer'
 
 const Btn = ({ icon, label, run, active, onClick }: { icon: IconName; label: string; run?: () => void; active?: boolean; onClick?: (e: MouseEvent) => void }) => (
   <button class={'tl-btn' + (active ? ' active' : '')} title={label} aria-label={label} aria-pressed={active} disabled={!run && !onClick} onClick={onClick ?? run}>
@@ -178,7 +180,7 @@ export function Timeline() {
                     {l.open === false ? '▸' : '▾'}
                   </button>
                 )}
-                <span onDblClick={(e) => (e.stopPropagation(), askLayer(i))}><Icon name={isFolder(l) ? 'folder' : 'layer'} /></span>
+                <span onDblClick={(e) => (e.stopPropagation(), askLayer(i))}><Icon name={kindIcon(l, ls, i)} /></span>
                 {renaming === i ? (
                   <input
                     class="field tl-name"
@@ -206,7 +208,7 @@ export function Timeline() {
           </div>
           <div class="tl-foot">
             <Btn icon="newLayer" label="Insert Layer" run={actions['Insert Layer']} />
-            <Btn icon="guide" label="Add Motion Guide" />
+            <Btn icon="guide" label="Add Motion Guide" run={actions['Add Motion Guide']} />
             <Btn icon="folder" label="Insert Layer Folder" run={actions['Layer Folder']} />
             <span class="spacer" />
             <Btn icon="trash" label="Delete Layer" run={ls.length > 1 ? actions['Delete Layer'] : undefined} />

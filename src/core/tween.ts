@@ -2,6 +2,8 @@ import { effectTransform, isNoColor, lerpTransform } from './color'
 import type { Matrix } from './matrix'
 import type { Item, Keyframe, Layer, Path, Point } from './model'
 import { morphAt, prepareMorph, type Morph } from './morph'
+import { apply, multiply, rotateAbout } from './matrix'
+import { pointOn } from './geom'
 
 /** A motion or shape tween, stored on the keyframe it starts from. It runs to the next keyframe on the layer. */
 export type Tween = {
@@ -16,6 +18,8 @@ export type Tween = {
   times: number
   /** Off: keep the start size throughout. */
   scale: boolean
+  /** On a motion guide: turn with the guide's line as it goes (Orient to Path). */
+  orient?: boolean
 }
 export const defaultTween: Tween = { kind: 'motion', ease: 0, rotate: 'auto', times: 1, scale: true }
 
@@ -95,8 +99,56 @@ function shapeAt(k: Keyframe, end: Keyframe, t: number): Item[] {
   return shape ? k.items.map((i) => (i === shape ? { ...shape, paths } : i)) : [{ type: 'shape', id: 'morph', paths }, ...k.items]
 }
 
-/** What `layer` shows at `frame`: the keyframe's items, moved along its tween if it has one. */
-export function itemsAt(layer: Layer, k: Keyframe, frame: number): Item[] {
+// Motion guides: the guide layer's first line, as points along it with the distance travelled to each.
+type Track = { pts: Point[]; at: number[] }
+const tracks = new WeakMap<Keyframe, Track | null>()
+function trackOf(guide: Keyframe): Track | null {
+  if (tracks.has(guide)) return tracks.get(guide)!
+  const line = drawing(guide.items).find((p) => p.stroke)
+  let track: Track | null = null
+  if (line) {
+    const pts: Point[] = []
+    let from: Point = { x: 0, y: 0 }, start = from
+    for (const c of line.cmds) {
+      if (c[0] === 'M') {
+        if (pts.length) break // the first stroke of the path only
+        pts.push((from = start = { x: c[1], y: c[2] }))
+        continue
+      }
+      for (let s = 1; s <= 96; s++) pts.push(pointOn(from, c[0] === 'Z' ? ['L', start.x, start.y] : c, s / 96))
+      from = pts.at(-1)!
+    }
+    const at = [0]
+    for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y))
+    track = pts.length > 1 ? { pts, at } : null
+  }
+  tracks.set(guide, track)
+  return track
+}
+/** How far along the track the point nearest `p` is. */
+function distAlong(tr: Track, p: Point) {
+  let best = 0, d = Infinity
+  for (let i = 0; i < tr.pts.length - 1; i++) {
+    const a = tr.pts[i], b = tr.pts[i + 1], len = tr.at[i + 1] - tr.at[i] || 1
+    const u = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (len * len)))
+    const e = Math.hypot(a.x + (b.x - a.x) * u - p.x, a.y + (b.y - a.y) * u - p.y)
+    if (e < d) (d = e), (best = tr.at[i] + u * len)
+  }
+  return best
+}
+/** The point `s` along the track and the line's direction there. */
+function pointAlong(tr: Track, s: number) {
+  let i = 0
+  while (i < tr.pts.length - 2 && tr.at[i + 1] < s) i++
+  const a = tr.pts[i], b = tr.pts[i + 1], u = Math.max(0, Math.min(1, (s - tr.at[i]) / (tr.at[i + 1] - tr.at[i] || 1)))
+  return { p: { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u }, angle: Math.atan2(b.y - a.y, b.x - a.x) }
+}
+
+/**
+ * What `layer` shows at `frame`: the keyframe's items, moved along its tween if it has one. With `guide`
+ * (the motion guide's keyframe at this frame), motion tweens carry each item's transformation point along its line.
+ */
+export function itemsAt(layer: Layer, k: Keyframe, frame: number, guide?: Keyframe): Item[] {
   const end = k.tween && frame > k.index && tweenEnd(layer, k)
   if (!end) return k.items
   const t = easeTime((frame - k.index) / k.duration, k.tween!.ease)
@@ -105,7 +157,17 @@ export function itemsAt(layer: Layer, k: Keyframe, frame: number): Item[] {
   return k.items.map((i) => {
     const to = ends.get(i)
     if (!to || i.type === 'shape') return i
-    const moved = { ...i, matrix: tweenMatrix(i.matrix, to.matrix, t, k.tween!, i.pivot) }
+    let matrix = tweenMatrix(i.matrix, to.matrix, t, k.tween!, i.pivot)
+    const track = guide && trackOf(guide)
+    if (track) {
+      // from the point of the line nearest where it starts to the point nearest where it ends
+      const pv = i.pivot ?? { x: 0, y: 0 }
+      const s0 = distAlong(track, apply(i.matrix, pv)), s1 = distAlong(track, apply(to.matrix, pv))
+      const here = pointAlong(track, s0 + (s1 - s0) * t), now = apply(matrix, pv)
+      matrix = [matrix[0], matrix[1], matrix[2], matrix[3], matrix[4] + here.p.x - now.x, matrix[5] + here.p.y - now.y]
+      if (k.tween!.orient) matrix = multiply(rotateAbout(here.angle - pointAlong(track, s0).angle, here.p), matrix)
+    }
+    const moved = { ...i, matrix }
     if (i.type !== 'instance' || to.type !== 'instance') return moved
     // Colour effects fade between the two keyframes' settings.
     const ct = lerpTransform(effectTransform(i.effect), effectTransform(to.effect), t)

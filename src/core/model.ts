@@ -45,7 +45,8 @@ export type Layer = {
   visible: boolean
   locked: boolean
   outline: boolean
-  kind: 'normal' | 'folder' // grows: guide | mask
+  /** guide: shown only while editing (a motion guide when layers sit inside it); mask: its shapes show the layers inside it */
+  kind: 'normal' | 'folder' | 'guide' | 'mask'
   color?: string // outline colour
   keyframes: Keyframe[] // none for a folder
   /** How many folders deep it sits: a layer belongs to the nearest folder above it one level up. */
@@ -203,7 +204,7 @@ export function parseDoc(text: string): Doc {
   const checkTimeline = (t: any, why: string) => {
     if (!list(t?.layers, why).length) bad(why)
     for (const l of t.layers) {
-      if (typeof l?.name !== 'string' || !['normal', 'folder', undefined].includes(l.kind)) bad('bad layer')
+      if (typeof l?.name !== 'string' || !['normal', 'folder', 'guide', 'mask', undefined].includes(l.kind)) bad('bad layer')
       if ((l.depth !== undefined && !(Number.isInteger(l.depth) && l.depth >= 0 && l.depth < 64)) || (l.open !== undefined && typeof l.open !== 'boolean')) bad('bad layer')
       if (l.kind === 'folder' && l.keyframes?.length) bad('folder with frames')
       let next = 0

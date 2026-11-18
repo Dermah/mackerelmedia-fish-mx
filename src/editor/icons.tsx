@@ -34,6 +34,8 @@ const icons = {
   box: `<rect x="3.5" y="3.5" width="9" height="9" ${S}/>`,
   layer: `<path d="M2.5 2.5h8l3 3v8h-11z" fill="#fff" stroke="#000"/><path d="M10.5 2.5v3h3" ${S}/>`,
   newLayer: `<path d="M1.5 5.5h7l3 3v5h-10z" fill="#fff" stroke="#000"/><path d="M12 1v5M9.5 3.5h5" stroke="#000"/>`,
+  plainGuide: `<path d="M3 13L13 3M9 3h4v4" fill="none" stroke="#000"/><path d="M2 14h6" stroke="#000"/>`,
+  mask: `<path d="M1.5 4.5h13v8h-13z" fill="#fff" stroke="#000"/><circle cx="8" cy="8.5" r="3" fill="#36c"/>`,
   guide: `<path d="M2 13C4 5 10 3 14 4" fill="none" stroke="#06c" stroke-dasharray="2 1"/><circle cx="4" cy="10.5" r="2" fill="#c00"/>`,
   folder: `<path d="M1.5 4.5h5l1 1.5h7v7h-13z" fill="#fc6" stroke="#000"/>`,
   duplicate: `<rect x="2.5" y="2.5" width="8" height="8" fill="#fff" stroke="#000"/><rect x="5.5" y="5.5" width="8" height="8" fill="#fff" stroke="#000"/>`,

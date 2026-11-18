@@ -1,5 +1,5 @@
 import { keyframeAt, type Cmd, type Doc, type Instance, type Item, type Path, type Sym, type Timeline } from './model'
-import { timelineLength } from './timeline'
+import { blockEnd, parentOf, timelineLength } from './timeline'
 import { itemsAt } from './tween'
 import { drawText } from './text'
 import { fillPath } from './fill'
@@ -56,6 +56,8 @@ export type DrawOptions = {
   /** Player only: the frame a movie clip shows, keyed by where it sits (layer and stacking order), so clips play on their own. */
   clip?: (key: string, sym: Sym) => number
   key?: string
+  /** The editor: guide layers show, and a mask only masks while it and the layer inside it are both locked (as in Flash). */
+  editing?: boolean
 }
 
 /** Which frame of a symbol an instance shows when its parent keyframe has been showing for `local` frames. */
@@ -100,11 +102,50 @@ export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[]
 
 /** Draws one frame of a timeline in its own coordinates; the caller sets the transform. */
 export function drawTimeline(ctx: CanvasRenderingContext2D, doc: Doc, timeline: Timeline, frame: number, opts: DrawOptions = {}, depth = 0) {
-  for (let i = timeline.layers.length - 1; i >= 0; i--) {
-    const layer = timeline.layers[i]
+  const layers = timeline.layers
+  const masking = (m: number, i: number) => !opts.editing || (layers[m].locked && layers[i].locked)
+  const drawLayer = (i: number) => {
+    const layer = layers[i]
     const k = layer.visible && keyframeAt(layer, frame)
-    if (!k) continue
+    if (!k) return
+    const p = parentOf(layers, i), guide = layers[p]?.kind === 'guide' ? keyframeAt(layers[p], frame) : undefined
     const color = opts.outline || layer.outline ? (layer.color ?? '#4f80ff') : opts.color
-    drawItems(ctx, doc, itemsAt(layer, k, frame), { ...opts, color, key: `${opts.key ?? ''}/${i}` }, frame - k.index, depth)
+    drawItems(ctx, doc, itemsAt(layer, k, frame, guide), { ...opts, color, key: `${opts.key ?? ''}/${i}` }, frame - k.index, depth)
+  }
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const layer = layers[i], p = parentOf(layers, i)
+    if (layer.kind === 'folder' || (layer.kind === 'guide' && !opts.editing)) continue
+    if (layers[p]?.kind === 'mask' && masking(p, i)) continue // drawn through its mask below
+    if (layer.kind !== 'mask') {
+      drawLayer(i)
+      continue
+    }
+    const inside = Array.from({ length: blockEnd(layers, i) - i - 1 }, (_, j) => i + 1 + j).filter((c) => parentOf(layers, c) === i && masking(i, c))
+    if (!inside.length) {
+      if (opts.editing) drawLayer(i) // a mask with nothing masked shows as itself while editing
+      continue
+    }
+    // the masked layers are drawn apart, then kept only where the mask has artwork
+    const layer2d = () => {
+      const c = document.createElement('canvas')
+      c.width = ctx.canvas.width
+      c.height = ctx.canvas.height
+      const g = c.getContext('2d')!
+      g.setTransform(ctx.getTransform())
+      return g
+    }
+    const o = layer2d(), m = layer2d()
+    for (const c of [...inside].reverse()) drawTimeline(o, doc, { layers: layers.map((l, j) => (j === c ? { ...l, depth: 0 } : { ...l, visible: false })) }, frame, opts, depth)
+    const mask = layers[i], k = mask.visible !== false && keyframeAt(mask, frame)
+    if (k) drawItems(m, doc, itemsAt(mask, k, frame), { ...opts, ct: undefined, color: undefined }, frame - k.index, depth)
+    // one composite of the whole mask (destination-in clears everything outside each single drawing)
+    o.setTransform(1, 0, 0, 1, 0, 0)
+    o.globalCompositeOperation = 'destination-in'
+    o.drawImage(m.canvas, 0, 0)
+    const off = o.canvas
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.drawImage(off, 0, 0)
+    ctx.restore()
   }
 }

@@ -93,7 +93,7 @@ export function Stage() {
       if (rootTimeline) {
         // Editing in place: everything else stays visible but faded.
         ctx.globalAlpha = 0.35
-        drawTimeline(ctx, d, rootTimeline, root.frame)
+        drawTimeline(ctx, d, rootTimeline, root.frame, { editing: true })
         ctx.globalAlpha = 1
       }
       ctx.transform(...ctxMatrix.value)
@@ -114,11 +114,11 @@ export function Stage() {
           for (let dist = n; dist >= 1; dist--) for (const step of [-dist, dist]) {
             if (l.frame + step < 0 || l.frame + step >= totalFrames.value) continue
             ctx.globalAlpha = 0.35 - (0.17 * (dist - 1)) / Math.max(1, n - 1)
-            drawTimeline(ctx, d, timeline, l.frame + step, { outline: onion.value === 'outline' })
+            drawTimeline(ctx, d, timeline, l.frame + step, { outline: onion.value === 'outline', editing: true })
           }
           ctx.globalAlpha = 1
         }
-        drawTimeline(ctx, d, timeline, l.frame, { moved, outline: viewOutlines.value })
+        drawTimeline(ctx, d, timeline, l.frame, { moved, outline: viewOutlines.value, editing: true })
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.strokeStyle = '#000'
