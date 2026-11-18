@@ -206,14 +206,10 @@ export const showAbout = () => (aboutOpen.value = true)
 // Credits roll, in the manner of the era's about boxes.
 const credits: [string, string[]][] = [
   ['Concept, Direction & Testing', ['Sputnik']],
-  ['Engineering', ['Claude (Anthropic)']],
-  ['Chief Mackerel', ['Sputnik']],
+  ['Engineering', ['Claude Fable 5.2', 'Claude Opus 5.5']],
+  ['Godfathers of Flash', ['Jonathan Gay', 'Robert Tatsumi']],
   ['Merge Drawing & Other Dark Arts', ['paper.js by Jürg Lehni & Jonathan Puckey']],
   ['Built With', ['Preact', 'Preact Signals', 'TypeScript', 'Vite', 'Vitest']],
-  ['Bubble Wrangling', ['The School']],
-  ['Gill-Based Quality Assurance', ['Everyone who sends a bug report']],
-  ['Inspired By', ['Macromedia Flash MX (2002)', 'and every animator who learned on it']],
-  ['Special Thanks', ['You, for drawing something']],
 ]
 
 /** Help > About: the splash-style about box. Click, or press Escape, to close. */
@@ -229,7 +225,7 @@ export function AboutDialog() {
           <div>
             <div class="about-maker">mackerelmedia<sup>®</sup></div>
             <div class="about-name">Fish<b>MX</b></div>
-            <div class="about-tag">Animate anything that swims.</div>
+            <div class="about-tag">What the Ocean can be</div>
           </div>
         </div>
         <div class="about-body">
@@ -245,14 +241,13 @@ export function AboutDialog() {
             <div class="about-licence">
               This copy of Fish MX is licensed to:
               <b>You</b>
-              <span>The Pond</span>
+              <span>The World Wide Web</span>
             </div>
             <div class="about-serial">Serial: FMX060-0000-0042-FISH</div>
           </div>
         </div>
         <div class="about-legal">
-          Copyright © 2026 Mackerelmedia. All rights reserved. Mackerelmedia and Fish MX are made-up names for a fan-made
-          homage. Not affiliated with or endorsed by Macromedia or Adobe. Flash is a trademark of Adobe.
+          Copyright © 2026 Mackerelmedia. All rights reserved.
         </div>
       </div>
     </div>
@@ -308,7 +303,7 @@ export const showHelp = () => (helpOpen.value = true)
 const help: [string, string[]][] = [
   ['Drawing', [
     'Pick a tool on the left (or press its letter: V Arrow, R Rectangle, O Oval, N Line, P Pen, Y Pencil, B Brush, K Paint Bucket, E Eraser).',
-    'Shapes you draw on one layer merge, as in Flash: a line cuts a fill, and the same colour joins up. Group (Ctrl+G) or make a symbol (F8) to keep things apart.',
+    'Shapes you draw on one layer merge: a line cuts a fill, and the same colour joins up. Group (Ctrl+G) or make a symbol (F8) to keep things apart.',
     'Drag a line with the Arrow to bend it; drag a corner to move it. Free Transform (Q) scales, skews and rotates.',
   ]],
   ['Colour', ['Click the stroke or fill box for swatches. The Color Mixer makes gradients and sets Alpha; Fill Transform (F) moves and stretches a gradient.']],
