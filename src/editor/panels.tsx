@@ -12,7 +12,7 @@ import { duplicateScene, moveScene, renameScene } from '../core/scenes'
 import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
 import { Icon } from './icons'
-import type { ColorEffect } from '../core/color'
+import { effectTransform, type ColorEffect, type ColorTransform } from '../core/color'
 import { fillCss, isGradient } from '../core/fill'
 import { signal } from '@preact/signals'
 import type { FrameSound, Instance, Item, Text } from '../core/model'
@@ -274,13 +274,14 @@ function ColorEffectFields({ inst }: { inst: Instance }) {
     <div class="props-fields">
       <label>Color:</label>
       <span>
-        <select class="field" aria-label="Color effect" value={e?.kind ?? 'none'} onChange={(ev) => set(effectDefaults[ev.currentTarget.value])}>
+        <select class="field" aria-label="Color effect" value={e?.kind ?? 'none'}
+          // Advanced starts from what the current setting does
+          onChange={(ev) => set(ev.currentTarget.value === 'advanced' ? { kind: 'advanced', ct: e ? effectTransform(e) : [1, 1, 1, 1, 0, 0, 0, 0] } : effectDefaults[ev.currentTarget.value])}>
           <option value="none">None</option>
           <option value="brightness">Brightness</option>
           <option value="tint">Tint</option>
           <option value="alpha">Alpha</option>
-          {/* shortcut: Advanced shows only when a tween produced it; its settings dialog comes later */}
-          <option value="advanced" disabled>Advanced</option>
+          <option value="advanced">Advanced</option>
         </select>{' '}
         {e && e.kind !== 'advanced' && (
           <>
@@ -290,6 +291,20 @@ function ColorEffectFields({ inst }: { inst: Instance }) {
           </>
         )}
       </span>
+      {e?.kind === 'advanced' && (
+        // Flash's Advanced Effect: each channel = (percent x original) + offset
+        <span class="ct-grid">
+          {['Red', 'Green', 'Blue', 'Alpha'].map((name, i) => (
+            <span>
+              <input class="field" type="number" aria-label={`${name} percent`} min="-100" max="100" value={Math.round(e.ct[i] * 100)}
+                onChange={(ev) => set({ kind: 'advanced', ct: e.ct.map((v, j) => (j === i ? Math.max(-100, Math.min(100, Math.round(+ev.currentTarget.value) || 0)) / 100 : v)) as ColorTransform })} />
+              % {name[0]} +{' '}
+              <input class="field" type="number" aria-label={`${name} offset`} min="-255" max="255" value={e.ct[i + 4]}
+                onChange={(ev) => set({ kind: 'advanced', ct: e.ct.map((v, j) => (j === i + 4 ? Math.max(-255, Math.min(255, Math.round(+ev.currentTarget.value) || 0)) : v)) as ColorTransform })} />
+            </span>
+          ))}
+        </span>
+      )}
     </div>
   )
 }

@@ -1281,3 +1281,14 @@ input.tl-name {
   background: repeating-linear-gradient(90deg, #36c 0 1px, transparent 1px 3px);
   pointer-events: none;
 }
+/* Advanced colour effect: four channels, each a percent and an offset */
+.ct-grid {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 2px 10px;
+  justify-content: start;
+}
+.ct-grid input {
+  width: 46px;
+}
