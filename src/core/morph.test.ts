@@ -77,3 +77,11 @@ test('a motion tween on a motion guide follows the guide line, and Orient to Pat
   expect(mid.matrix[0]).toBeCloseTo(0, 1)
   expect(Math.abs(mid.matrix[1])).toBeCloseTo(1, 1)
 })
+
+test('colours with alpha blend and transform', async () => {
+  const { lerpColor } = await import('./morph')
+  const { transformColor } = await import('./color')
+  expect(lerpColor('#ff000000', '#ff0000', 0.5)).toBe('#ff000080')
+  expect(lerpColor('#000000', '#ffffff', 0.5)).toBe('#808080')
+  expect(transformColor([1, 1, 1, 0.5, 0, 0, 0, 0], '#ff000080')).toBe('rgba(255,0,0,0.25098039215686274)')
+})

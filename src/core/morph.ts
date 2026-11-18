@@ -94,12 +94,14 @@ function match(a: Ring[], b: Ring[], hints: [Point, Point][] = []): [Ring[], Rin
   return [A, B]
 }
 
-const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
-const isHex = (c: unknown): c is string => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
+// colours with alpha are '#rrggbbaa'; without, alpha is ff
+const hex = (c: string) => [1, 3, 5, 7].map((i) => (c.length > i ? parseInt(c.slice(i, i + 2), 16) : 255))
+const isHex = (c: unknown): c is string => typeof c === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c)
 export function lerpColor(a: string, b: string, t: number) {
   if (!isHex(a) || !isHex(b)) return t < 0.5 ? a : b
   const p = hex(a), q = hex(b)
-  return '#' + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0')).join('')
+  const out = p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0'))
+  return '#' + (out[3] === 'ff' ? out.slice(0, 3) : out).join('')
 }
 function lerpFill(a: Fill, b: Fill, t: number): Fill {
   if (!isGradient(a) && !isGradient(b)) return lerpColor(a, b, t)

@@ -516,7 +516,11 @@ function ColorMixer() {
   const g = isGradient(c) ? c : null
   const at = g ? Math.min(gradientStop.value, g.stops.length - 1) : 0
   const cur = g ? g.stops[at].color : (c as string | null)
-  const set = (hex: string) => (g ? setColor('fill', { ...g, stops: g.stops.map((s, i) => (i === at ? { ...s, color: hex } : s)) }) : setColor(which, hex))
+  const alpha = cur && cur.length === 9 ? parseInt(cur.slice(7), 16) / 255 : 1
+  // picking a colour keeps the alpha already set; Alpha 100% is plain '#rrggbb'
+  const withAlpha = (hex: string, a = alpha) => hex.slice(0, 7) + (a < 1 ? Math.round(a * 255).toString(16).padStart(2, '0') : '')
+  const setExact = (hex: string) => (g ? setColor('fill', { ...g, stops: g.stops.map((s, i) => (i === at ? { ...s, color: hex } : s)) }) : setColor(which, hex))
+  const set = (hex: string) => setExact(withAlpha(hex))
   const setKind = (kind: string) => {
     if (kind === 'solid') return setColor('fill', cur ?? '#000000')
     const stops = g?.stops ?? [{ at: 0, color: '#ffffff' }, { at: 1, color: cur ?? '#000000' }]
@@ -571,7 +575,8 @@ function ColorMixer() {
             <label>{k}: <input class="field" aria-label={k} value={rgb?.[i] ?? ''} size={4} disabled={!rgb}
               onChange={(e) => rgb && set(toHex(rgb.map((v, j) => (j === i ? +e.currentTarget.value || 0 : v))))} /></label>
           ))}
-          <label>Alpha: <input class="field" value="100%" size={4} readOnly /></label>
+          <label>Alpha: <input class="field" aria-label="Alpha" value={Math.round(alpha * 100) + '%'} size={4} disabled={!cur}
+            onChange={(e) => cur && setExact(withAlpha(cur, Math.max(0, Math.min(100, parseFloat(e.currentTarget.value) || 0)) / 100))} /></label>
         </div>
       </div>
       <div class="mixer-pick">
@@ -586,7 +591,7 @@ function ColorMixer() {
         </div>
       )}
       <input class="field" aria-label="Hex colour" value={cur?.toUpperCase() ?? ''} size={8}
-        onChange={(e) => { const v = e.currentTarget.value.trim(); /^#?[0-9a-f]{6}$/i.test(v) ? set((v[0] === '#' ? v : '#' + v).toLowerCase()) : (e.currentTarget.value = cur?.toUpperCase() ?? '') }} />
+        onChange={(e) => { const v = e.currentTarget.value.trim(); /^#?[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v) ? setExact(((v[0] === '#' ? v : '#' + v).toLowerCase() + 'ff').slice(0, 9).replace(/ff$/, '')) : (e.currentTarget.value = cur?.toUpperCase() ?? '') }} />
     </div>
   )
 }

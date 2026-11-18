@@ -193,7 +193,7 @@ export function parseDoc(text: string): Doc {
           if (typeof p?.id !== 'string') bad('bad path')
           for (const c of list(p.cmds, 'bad path')) if (!Array.isArray(c) || arity[c[0]] !== c.length || !c.slice(1).every(num)) bad('bad path command')
           const f = p.fill
-          const color = (c: unknown) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
+          const color = (c: unknown) => typeof c === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c)
           if (f !== undefined && typeof f !== 'string' && !(
             ['linear', 'radial'].includes(f?.kind) && Array.isArray(f.matrix) && f.matrix.length === 6 && f.matrix.every(num) &&
             Array.isArray(f.stops) && f.stops.length >= 1 && f.stops.length <= 16 && f.stops.every((s: any) => num(s?.at) && color(s.color))

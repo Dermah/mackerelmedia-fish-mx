@@ -33,10 +33,11 @@ export const combine = (outer: ColorTransform, inner: ColorTransform): ColorTran
 export const lerpTransform = (a: ColorTransform, b: ColorTransform, t: number) => a.map((v, i) => v + (b[i] - v) * t) as ColorTransform
 export const isNoColor = (ct: ColorTransform) => ct.every((v, i) => v === noColor[i])
 
-/** A '#rrggbb' colour run through the transform, as a CSS colour. */
+/** A '#rrggbb' or '#rrggbbaa' colour run through the transform, as a CSS colour. */
 export function transformColor(ct: ColorTransform, hex: string) {
-  if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex
+  if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex)) return hex
   const clamp = (v: number) => Math.round(Math.max(0, Math.min(255, v)))
   const [r, g, b] = rgb(hex).map((v, i) => clamp(v * ct[i] + ct[i + 4]))
-  return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, ct[3] + ct[7] / 255))})`
+  const a = hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1
+  return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, a * ct[3] + ct[7] / 255))})`
 }
