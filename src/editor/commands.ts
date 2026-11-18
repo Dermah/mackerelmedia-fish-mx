@@ -12,7 +12,7 @@ import { mergeAdd } from '../core/merge'
 import { bounds, neighbours, smoothCmds, straightenCmds } from '../core/geom'
 import { tweenEnd } from '../core/tween'
 import { finishPen, penBusy, showShapeHints } from './stageTools'
-import { muted, publish, testing } from './TestMovie'
+import { muted, publish, publishPreview, testing } from './TestMovie'
 import { identity, apply, multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
 import { keyframeAt, emptyDoc, getItems, getPaths, type Path, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect, type Sym } from '../core/model'
 import { addMotionGuide, parentOf, setLayerKind, setHints, addFolder, setLayers, addLayer, reverseFrames, layerLength, timelineLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
@@ -620,6 +620,8 @@ export const actions: Record<string, () => void> = {
   'Mute Sounds': () => (muted.value = !muted.value),
   Tools: () => (showTools.value = !showTools.value),
   Publish: () => publish(committed.value),
+  'Default - (HTML)': () => publishPreview(committed.value),
+  HTML: () => publishPreview(committed.value),
   'Free Transform': () => (tool.value = 'freeTransform'),
   'Create Motion Tween': () => (commit(createMotionTween(committed.value, loc.value)), (selection.value = new Set())),
   'New Symbol...': newSymbol,

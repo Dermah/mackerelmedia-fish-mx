@@ -37,10 +37,28 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
 
 /** File > Publish: downloads one standalone HTML file that plays the movie with no editor. */
 export async function publish(doc: Doc, name = 'Untitled-1') {
+  const html = await publishedHtml(doc, name)
+  if (!html) return
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+  a.download = name + '.html'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+/** File > Publish Preview: the published page, opened in a new tab. */
+export async function publishPreview(doc: Doc) {
+  const tab = window.open('', '_blank') // opened now, while the click still counts, so it isn't blocked as a popup
+  const html = await publishedHtml(doc, 'Untitled-1')
+  if (!html || !tab) return tab?.close()
+  tab.location.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+}
+
+async function publishedHtml(doc: Doc, name: string) {
   // shortcut: the dev server serves the player unbundled, so Publish only works from a production build.
-  if (import.meta.env.DEV) return alert('Publish works from the production build only (pnpm build).')
+  if (import.meta.env.DEV) return void alert('Publish works from the production build only (pnpm build).')
   const res = await fetch(playerUrl)
-  if (!res.ok) return alert('Could not load the player to publish (' + res.status + ').')
+  if (!res.ok) return void alert('Could not load the player to publish (' + res.status + ').')
   const player = await res.text()
   // JSON in a script element: only "</" could end it early, so escape the slash.
   const movie = JSON.stringify(doc).replace(/<\//g, '<\\/')
@@ -53,9 +71,5 @@ export async function publish(doc: Doc, name = 'Untitled-1') {
 <script>${player.replace(/<\/script/gi, '<\\/script')}</script>
 </body></html>
 `
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
-  a.download = name + '.html'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  return html
 }

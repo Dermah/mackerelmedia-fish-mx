@@ -221,6 +221,7 @@ export const submenus: Record<string, string[]> = {
   Style: ['Plain\tCtrl+Shift+P', 'Bold\tCtrl+Shift+B', 'Italic\tCtrl+Shift+I'],
   Frames: ['Reverse', 'Synchronize Symbols', 'Convert to Keyframes\tF6', 'Convert to Blank Keyframes\tF7'],
   Theme: ['Windows Classic', 'Mac OS X'],
+  'Publish Preview': ['Default - (HTML)', 'HTML'],
   Shape: ['Convert Lines to Fills', 'Expand Fill...', 'Soften Fill Edges...', '-', 'Add Shape Hint\tCtrl+Shift+H', 'Remove All Hints'],
   Magnification: ['25%', '50%', '100%\tCtrl+1', '200%', '400%', '800%', '-', 'Show Frame\tCtrl+2', 'Show All\tCtrl+3'],
 }
