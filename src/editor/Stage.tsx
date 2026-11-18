@@ -212,6 +212,8 @@ export function Stage() {
       // Drawing needs an unlocked, visible layer with a frame under the playhead.
       active = viewOnly || canEdit.value ? (tools[name] ?? null) : null
       active?.down?.(ev)
+      // the press's default mousedown would move focus off the text box it just opened, ending it
+      if (textEdit.peek()) e.preventDefault()
     }
   }
   const move = (e: PointerEvent) => {
