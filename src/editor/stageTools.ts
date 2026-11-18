@@ -571,13 +571,18 @@ function frameOf(list: Item[] = baseItems.value): Frame | null {
   return r && { r, F: identity, pivot: centre(r) }
 }
 const at = (f: Frame, hx: number, hy: number) => apply(f.F, { x: f.r.x + hx * f.r.w, y: f.r.y + hy * f.r.h })
-// Touch has no hover to reveal the rotate zone, so phones get a visible knob above the top-centre handle.
-function knobAt(f: Frame): Point | null {
+// Touch has no hover to reveal the rotate zone, so phones get a visible knob above the top-centre handle,
+// or below the bottom one when above would be off the top of the work area or under the info bar.
+function knobAt(f: Frame): (Point & { from: Point }) | null {
   if (!coarse) return null
-  const top = at(f, 0.5, 0), mid = at(f, 0.5, 0.5)
-  const d = Math.hypot(top.x - mid.x, top.y - mid.y) || 1
-  const len = 44 / pxScale()
-  return { x: top.x + ((top.x - mid.x) / d) * len, y: top.y + ((top.y - mid.y) / d) * len }
+  const mid = at(f, 0.5, 0.5), len = 44 / pxScale()
+  const knob = (hy: number) => {
+    const from = at(f, 0.5, hy), d = Math.hypot(from.x - mid.x, from.y - mid.y) || 1
+    return { x: from.x + ((from.x - mid.x) / d) * len, y: from.y + ((from.y - mid.y) / d) * len, from }
+  }
+  const up = knob(0)
+  const screenY = apply(ctxMatrix.value, up).y * view.value.zoom + view.value.y
+  return screenY < 40 ? knob(1) : up
 }
 /** A resize cursor along the on-screen direction of the local vector (x, y). */
 function dirCursor(F: Matrix, x: number, y: number) {
@@ -878,9 +883,8 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
       for (const { hx, hy } of handles) ctx.fillRect(at(f, hx, hy).x - hs / 2, at(f, hx, hy).y - hs / 2, hs, hs)
       const knob = knobAt(f)
       if (knob) {
-        const top = at(f, 0.5, 0)
         ctx.beginPath()
-        ctx.moveTo(top.x, top.y)
+        ctx.moveTo(knob.from.x, knob.from.y)
         ctx.lineTo(knob.x, knob.y)
         ctx.stroke()
         ctx.beginPath()
