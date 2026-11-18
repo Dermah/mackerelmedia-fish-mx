@@ -1,3 +1,4 @@
+import { encodeGif } from '../core/gif'
 import { drawTimeline } from '../core/render'
 import { wouldNest, arrange, breakApart, clipDoc, convertToSymbol, copyItems, copyTimeline, usedSymbols, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
 import { viewCentre } from './Stage'
@@ -12,8 +13,8 @@ import { tweenEnd } from '../core/tween'
 import { finishPen, penBusy, showShapeHints } from './stageTools'
 import { publish, testing } from './TestMovie'
 import { apply, multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
-import { keyframeAt, emptyDoc, getItems, getPaths, type Path, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
-import { addMotionGuide, parentOf, setLayerKind, setHints, addFolder, setLayers, addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
+import { keyframeAt, emptyDoc, getItems, getPaths, type Path, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect, type Sym } from '../core/model'
+import { addMotionGuide, parentOf, setLayerKind, setHints, addFolder, setLayers, addLayer, reverseFrames, layerLength, timelineLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
@@ -353,6 +354,35 @@ const exportImage = () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   })
 }
+/** Export Movie: every frame of every scene as a looping animated GIF at the stage size (actions are ignored, as in Flash's GIF export). */
+const exportMovie = () => {
+  const d = committed.value
+  const canvas = document.createElement('canvas')
+  canvas.width = d.width
+  canvas.height = d.height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  const frames: Uint8ClampedArray[] = []
+  let clips = new Map<string, number>(), seen = new Map<string, number>()
+  for (const s of d.scenes)
+    for (let f = 0; f < Math.max(1, timelineLength(s.timeline)); f++) {
+      const tick = frames.length
+      const clip = (key: string, sym: Sym) => {
+        const born = clips.get(key) ?? tick
+        seen.set(key, born)
+        return (tick - born) % Math.max(1, timelineLength(sym.timeline))
+      }
+      ctx.fillStyle = d.background
+      ctx.fillRect(0, 0, d.width, d.height)
+      drawTimeline(ctx, d, s.timeline, f, { clip })
+      ;[clips, seen] = [seen, new Map()]
+      frames.push(ctx.getImageData(0, 0, d.width, d.height).data)
+    }
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([encodeGif(d.width, d.height, frames, Math.round(100 / d.fps))], { type: 'image/gif' }))
+  a.download = 'Untitled-1.gif'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
 const save = () => {
   savedDoc = committed.value
   const a = document.createElement('a')
@@ -474,6 +504,7 @@ export const actions: Record<string, () => void> = {
   Close: newDoc,
   Revert: revert,
   'Export Image...': exportImage,
+  'Export Movie...': exportMovie,
   'About Mackerelmedia Fish MX': showAbout,
   ...Object.fromEntries(fonts.map((f) => [f, setText({ font: f })])),
   ...Object.fromEntries(textSizes.map((n) => [String(n), setText({ size: n })])),
@@ -592,6 +623,7 @@ addEventListener('keydown', (e) => {
   const run =
     // longest modifier combinations first: Ctrl+Alt+Shift+O must not reach Ctrl+O
     ctrl && e.altKey && e.shiftKey && k === 'o' ? actions.Outlines
+    : ctrl && e.altKey && e.shiftKey && k === 's' ? exportMovie
     : ctrl && e.altKey && k === 's' ? actions['Scale and Rotate...']
     : ctrl && e.shiftKey && k === 'h' ? addHint
     : ctrl && e.altKey && k === 'h' ? actions['Show Shape Hints']
