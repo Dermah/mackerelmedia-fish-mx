@@ -249,6 +249,17 @@ export function swapSymbol(e?: MouseEvent) {
   showContext(at, names, Object.fromEntries(names.map((n, i) => [n, () => commit(retarget(committed.value, inst.id, syms[i].id))])))
 }
 
+/** Modify > Swap Bitmap (and the inspector's Swap... on a bitmap): pick another Library bitmap for the selected one. */
+export function swapBitmap(e?: MouseEvent) {
+  const sel = selection.value
+  const item = sel.size === 1 ? baseItems.value.find((i) => i.type === 'bitmap' && sel.has(i.id)) : undefined
+  const list = Object.values(committed.value.bitmaps ?? {}).sort((a, b) => a.name.localeCompare(b.name))
+  if (item?.type !== 'bitmap') return
+  const names = list.map((b, i) => `${b.id === item.bitmapId ? '✓ ' : ''}${i + 1}. ${b.name}`)
+  const at = e ?? ({ clientX: innerWidth / 2, clientY: innerHeight / 3, preventDefault() {} } as MouseEvent)
+  showContext(at, names, Object.fromEntries(names.map((n, i) => [n, () => edit(baseItems.value.map((x) => (x === item ? { ...item, bitmapId: list[i].id } : x)))])))
+}
+
 // Text menu: applies to the selected text blocks, or else to the Text tool's settings for new text.
 const textSel = () => items.value.filter((i): i is Text => i.type === 'text' && selection.value.has(i.id))
 const textNow = () => textSel()[0] ?? textStyle.value
@@ -592,6 +603,7 @@ export const actions: Record<string, () => void> = {
   Italic: () => setText({ italic: !textNow().italic })(),
   'Duplicate Symbol...': () => duplicateSymbol(),
   'Swap Symbol...': () => swapSymbol(),
+  'Swap Bitmap...': () => swapBitmap(),
   'Zoom In': zoomBy(2),
   'Zoom Out': zoomBy(0.5),
   ...magnify,

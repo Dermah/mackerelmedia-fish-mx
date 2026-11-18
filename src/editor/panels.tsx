@@ -6,7 +6,7 @@ import { bitmapUses, itemBounds, selectionBounds, symbolUses, transformSelection
 import { identity, scaleAbout, translation } from '../core/matrix'
 import { newId } from '../core/model'
 import { drawItems } from '../core/render'
-import { actions, duplicateSymbol, insertScene, swapSymbol } from './commands'
+import { actions, duplicateSymbol, insertScene, swapBitmap, swapSymbol } from './commands'
 import { overlayTick } from './stageTools'
 import { duplicateScene, moveScene, renameScene } from '../core/scenes'
 import { clientToLocal } from './Stage'
@@ -228,7 +228,7 @@ function Properties() {
         <Icon name={box ? 'symbol' : 'pencil'} />
         <div>
           <b>{title}</b><br />{sym ? `Instance of: ${sym.name}` : bmp ? bmp.name : box ? '' : 'Tool'}
-          {sym && <><br /><button class="btn" style="padding:0 6px;margin-top:2px" onClick={(e) => swapSymbol(e)}>Swap...</button></>}
+          {(sym || bmp) && <><br /><button class="btn" style="padding:0 6px;margin-top:2px" onClick={(e) => (sym ? swapSymbol(e) : swapBitmap(e))}>Swap...</button></>}
         </div>
       </div>
       <div class="props-fields shape">
