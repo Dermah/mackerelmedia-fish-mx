@@ -1271,3 +1271,13 @@ input.tl-name {
 .span-script + .span-label {
   left: 8px;
 }
+/* a keyframe with a sound: a wave along the bottom of its span, standing in for Flash's waveform */
+.span-sound {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, #36c 0 1px, transparent 1px 3px);
+  pointer-events: none;
+}

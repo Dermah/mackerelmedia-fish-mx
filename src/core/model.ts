@@ -43,7 +43,11 @@ export type Bitmap = { id: string; name: string; src: string; width: number; hei
 export type SymbolKind = 'graphic' | 'movieclip' | 'button'
 export type Sym = { id: string; name: string; kind: SymbolKind; timeline: Timeline }
 
-export type Keyframe = { index: number; duration: number; items: Item[]; tween?: Tween; /** frame label */ label?: string; /** shape hints a, b, c... (on both ends of a shape tween) */ hints?: Point[]; /** frame actions (ActionScript subset, see script.ts) */ script?: string }
+export type Keyframe = { index: number; duration: number; items: Item[]; tween?: Tween; /** frame label */ label?: string; /** shape hints a, b, c... (on both ends of a shape tween) */ hints?: Point[]; /** frame actions (ActionScript subset, see script.ts) */ script?: string; sound?: FrameSound }
+/** A sound started (or stopped) when its keyframe is reached. Stream plays like Start here. */
+export type FrameSound = { id: string; sync: 'event' | 'start' | 'stop' | 'stream'; loops: number }
+/** An imported sound in the Library, kept as a data URL. */
+export type Sound = { id: string; name: string; src: string }
 export type Layer = {
   name: string
   visible: boolean
@@ -68,6 +72,7 @@ export type Doc = {
   background: string
   library: Record<string, Sym> // grows: sounds
   bitmaps?: Record<string, Bitmap>
+  sounds?: Record<string, Sound>
   scenes: Scene[]
 }
 
@@ -172,6 +177,9 @@ export function parseDoc(text: string): Doc {
   if (typeof d.background !== 'string' || !/^#[0-9a-f]{6}$/i.test(d.background)) bad('bad background colour')
   const library = d.library && typeof d.library === 'object' && !Array.isArray(d.library) ? d.library : bad('bad library')
   const bitmaps = d.bitmaps === undefined ? {} : d.bitmaps && typeof d.bitmaps === 'object' && !Array.isArray(d.bitmaps) ? d.bitmaps : bad('bad bitmaps')
+  const sounds = d.sounds === undefined ? {} : d.sounds && typeof d.sounds === 'object' && !Array.isArray(d.sounds) ? d.sounds : bad('bad sounds')
+  for (const [id, s] of Object.entries<any>(sounds))
+    if (s?.id !== id || typeof s.name !== 'string' || typeof s.src !== 'string' || !/^data:audio\/[\w.+-]+;base64,[A-Za-z0-9+/=]*$/.test(s.src)) bad('bad sound')
   for (const [id, b] of Object.entries<any>(bitmaps))
     // only embedded images: a web address would be fetched just by opening the file
     if (b?.id !== id || typeof b.name !== 'string' || typeof b.src !== 'string' || !/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]*$/.test(b.src) || !(b.width > 0) || !(b.height > 0) || !num(b.width + b.height)) bad('bad bitmap')
@@ -227,6 +235,8 @@ export function parseDoc(text: string): Doc {
         checkItems(k.items, 0)
         if (k.label !== undefined && typeof k.label !== 'string') bad('bad frame label')
         if (k.script !== undefined && typeof k.script !== 'string') bad('bad frame actions')
+        // a sound missing from the document (say, in a pasted symbol) just doesn't play
+        if (k.sound !== undefined && (typeof k.sound?.id !== 'string' || !['event', 'start', 'stop', 'stream'].includes(k.sound.sync) || !(Number.isInteger(k.sound.loops) && k.sound.loops >= 0 && k.sound.loops <= 999))) bad('bad frame sound')
         if (k.hints !== undefined && !(Array.isArray(k.hints) && k.hints.length <= 26 && k.hints.every((p: any) => num(p?.x) && num(p?.y)))) bad('bad shape hints')
         const t = k.tween
         if (t !== undefined && (!['motion', 'shape'].includes(t?.kind) || (t.blend !== undefined && !['distributive', 'angular'].includes(t.blend)) || !num(t.ease) || !num(t.times) || !['auto', 'none', 'cw', 'ccw'].includes(t.rotate) || typeof t.scale !== 'boolean')) bad('bad tween')

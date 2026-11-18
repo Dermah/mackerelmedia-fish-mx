@@ -194,5 +194,7 @@ export const clipDoc = (doc: Doc, items: Item[]): Doc => ({
   ...doc,
   library: usedSymbols(doc, items),
   bitmaps: usedBitmaps(doc, items),
+  // the sounds on the used symbols' keyframes
+  sounds: Object.fromEntries(Object.values(usedSymbols(doc, items)).flatMap((s) => s.timeline.layers.flatMap((l) => l.keyframes.flatMap((k) => (k.sound && doc.sounds?.[k.sound.id] ? [[k.sound.id, doc.sounds[k.sound.id]]] : []))))),
   scenes: [{ name: 'Clipboard', timeline: { layers: [newLayer('Layer 1', 1, items)] } }],
 })

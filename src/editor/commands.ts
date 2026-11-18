@@ -38,7 +38,7 @@ const deselect = () => (selection.value = new Set())
 
 // The stage clipboard. Copies also go to the system clipboard as a small Fish MX document (the items
 // and the symbols they use), so they can be pasted into another tab; pasting checks it like a file.
-let clip: { items: Item[]; box: Rect; library: Doc['library']; bitmaps?: Doc['bitmaps'] } | null = null
+let clip: { items: Item[]; box: Rect; library: Doc['library']; bitmaps?: Doc['bitmaps']; sounds?: Doc['sounds'] } | null = null
 const CLIP = '{"fishClip":1,'
 const clipText = () => clip && CLIP + JSON.stringify(clipDoc(committed.value, clip.items)).slice(1)
 /** Reads clipboard text written by clipText (from any document); false if it isn't one. */
@@ -49,7 +49,7 @@ function takeClip(text: string) {
     const items = d.scenes[0].timeline.layers[0].keyframes[0].items
     const ids = new Set(items.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
     const box = selectionBounds(d, items, ids)
-    if (box) clip = { items, box, library: d.library, bitmaps: d.bitmaps }
+    if (box) clip = { items, box, library: d.library, bitmaps: d.bitmaps, sounds: d.sounds }
     return !!box
   } catch {
     return false // not valid: ignore it
@@ -63,18 +63,18 @@ const picked = () => {
 }
 const copy = () => {
   const box = selectionBounds(committed.value, baseItems.value, selection.value)
-  if (box) clip = { items: picked(), box, library: committed.value.library, bitmaps: committed.value.bitmaps }
+  if (box) clip = { items: picked(), box, library: committed.value.library, bitmaps: committed.value.bitmaps, sounds: committed.value.sounds }
 }
 const cut = () => (copy(), clear())
 /** Adds copies of `src` moved by (dx, dy) on top, and selects them. */
-const place = (src: Item[], dx: number, dy: number, library: Doc['library'] = {}, bitmaps: Doc['bitmaps'] = {}) => {
+const place = (src: Item[], dx: number, dy: number, library: Doc['library'] = {}, bitmaps: Doc['bitmaps'] = {}, sounds: Doc['sounds'] = {}) => {
   const fresh = copyItems(src)
   const ids = new Set(fresh.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
   const moved = transformSelection(fresh, ids, translation(dx, dy))
   const drawn = moved.flatMap((i) => (i.type === 'shape' ? i.paths : []))
   // symbols and bitmaps the pasted items use that this document lacks come along (ones it has stay as they are)
   const from = { ...committed.value, library, bitmaps: { ...bitmaps, ...committed.value.bitmaps } }
-  let d: Doc = { ...committed.value, library: { ...usedSymbols(from, moved), ...committed.value.library }, bitmaps: { ...usedBitmaps(from, moved), ...committed.value.bitmaps } }
+  let d: Doc = { ...committed.value, library: { ...usedSymbols(from, moved), ...committed.value.library }, bitmaps: { ...usedBitmaps(from, moved), ...committed.value.bitmaps }, sounds: { ...sounds, ...committed.value.sounds } }
   d = drawn.length ? setPaths(d, loc.value, [...basePaths.value, ...drawn]) : d
   d = setItems(d, loc.value, [...getItems(d, loc.value)!, ...moved.filter((i) => i.type !== 'shape')])
   commit(d)
@@ -84,7 +84,7 @@ const place = (src: Item[], dx: number, dy: number, library: Doc['library'] = {}
 const paste = (inPlace: boolean) => () => {
   if (!clip) return
   const c = inPlace ? null : viewCentre()
-  place(clip.items, c ? c.x - clip.box.x - clip.box.w / 2 : 0, c ? c.y - clip.box.y - clip.box.h / 2 : 0, clip.library, clip.bitmaps)
+  place(clip.items, c ? c.x - clip.box.x - clip.box.w / 2 : 0, c ? c.y - clip.box.y - clip.box.h / 2 : 0, clip.library, clip.bitmaps, clip.sounds)
 }
 // Keyboard copy and paste go through the browser's copy/paste events, which reach the system
 // clipboard even over plain HTTP; the menu items ask the browser to raise those events.
@@ -414,11 +414,11 @@ const exportMovie = () => {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
-/** File > Import (onto the stage at the top-left, and into the Library) and Import to Library: PNG, JPEG, GIF or WebP images. */
+/** File > Import (onto the stage at the top-left, and into the Library) and Import to Library: PNG, JPEG, GIF or WebP images, and sounds (Library only, as in Flash). */
 const importImage = (toStage: boolean) => () => {
   const input = document.createElement('input')
   input.type = 'file'
-  input.accept = 'image/png,image/jpeg,image/gif,image/webp'
+  input.accept = 'image/png,image/jpeg,image/gif,image/webp,audio/*'
   input.multiple = true
   input.onchange = async () => {
     let d = committed.value
@@ -430,6 +430,16 @@ const importImage = (toStage: boolean) => () => {
         r.onerror = () => ok('')
         r.readAsDataURL(file)
       })
+      if (src.startsWith('data:audio/')) {
+        const audio = new Audio(src)
+        const ok = /^data:audio\/[\w.+-]+;base64,/.test(src) && (await new Promise<boolean>((done) => ((audio.onloadedmetadata = () => done(true)), (audio.onerror = () => done(false)))))
+        if (!ok) alert(`"${file.name}" could not be read as a sound this browser plays.`)
+        else {
+          const id = newId()
+          d = { ...d, sounds: { ...d.sounds, [id]: { id, name: file.name, src } } }
+        }
+        continue
+      }
       const img = new Image()
       img.src = src
       const ok = /^data:image\/(png|jpeg|gif|webp);base64,/.test(src) && (await img.decode().then(() => true, () => false))
@@ -441,10 +451,10 @@ const importImage = (toStage: boolean) => () => {
       d = { ...d, bitmaps: { ...d.bitmaps, [id]: { id, name: file.name, src, width: img.naturalWidth, height: img.naturalHeight } } }
       placed.push({ type: 'bitmap', id: newId(), bitmapId: id, matrix: identity })
     }
-    if (!placed.length) return
-    if (toStage && canEdit.value) d = setItems(d, loc.value, [...getItems(d, loc.value)!, ...placed])
+    if (d === committed.value) return
+    if (toStage && canEdit.value && placed.length) d = setItems(d, loc.value, [...getItems(d, loc.value)!, ...placed])
     commit(d)
-    if (toStage && canEdit.value) (selection.value = new Set(placed.map((i) => i.id))), (tool.value = 'arrow')
+    if (toStage && canEdit.value && placed.length) (selection.value = new Set(placed.map((i) => i.id))), (tool.value = 'arrow')
   }
   input.click()
 }

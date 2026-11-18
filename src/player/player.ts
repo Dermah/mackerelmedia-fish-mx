@@ -1,4 +1,4 @@
-import type { Doc, Instance, Sym, Timeline } from '../core/model'
+import type { Doc, FrameSound, Instance, Sym, Timeline } from '../core/model'
 import { drawTimeline, hitFrame, hitTimeline } from '../core/render'
 import { timelineLength } from '../core/timeline'
 import { parseScript, runCalls, safeURL, type Arg, type Playhead, type Script } from '../core/script'
@@ -43,8 +43,29 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc): () => void {
   const run = (src: string | undefined, own: Head, event?: string) => {
     const s = src && parsed(src)
     if (!s) return
-    if (!event) return runCalls(s.calls, own, main, openURL)
-    for (const h of s.handlers) if (h.events.includes(event)) runCalls(h.calls, own, main, openURL)
+    if (!event) return runCalls(s.calls, own, main, openURL, stopAll)
+    for (const h of s.handlers) if (h.events.includes(event)) runCalls(h.calls, own, main, openURL, stopAll)
+  }
+
+  // Sounds playing, by sound id. Event sounds overlap; Start (and Stream, here) won't start a sound already playing.
+  const playingSounds = new Map<string, Set<HTMLAudioElement>>()
+  const stopSound = (id: string) => {
+    for (const a of playingSounds.get(id) ?? []) a.pause()
+    playingSounds.delete(id)
+  }
+  const stopAll = () => [...playingSounds.keys()].forEach(stopSound)
+  const sound = (s: FrameSound) => {
+    const src = doc.sounds?.[s.id]?.src
+    if (!src) return
+    if (s.sync === 'stop') return stopSound(s.id)
+    const set = playingSounds.get(s.id) ?? new Set()
+    if (s.sync !== 'event' && set.size) return
+    playingSounds.set(s.id, set)
+    const a = new Audio(src)
+    let left = Math.max(1, s.loops) // Loop: how many times it plays
+    a.onended = () => (--left > 0 ? a.play().catch(() => {}) : set.delete(a))
+    set.add(a)
+    a.play().catch(() => set.delete(a)) // the browser may block sound until the page is clicked
   }
 
   const makeHead = (scenes: { name: string; timeline: Timeline }[]): Head => {
@@ -63,7 +84,12 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc): () => void {
         if (jumps > 16) return
         jumps++
         const s = sceneOf(list, h.frame)
-        for (const l of s.timeline.layers) for (const k of l.keyframes) if (k.index === h.frame - s.start && k.script) run(k.script, h)
+        for (const l of s.timeline.layers)
+          for (const k of l.keyframes)
+            if (k.index === h.frame - s.start) {
+              if (k.sound) sound(k.sound)
+              if (k.script) run(k.script, h)
+            }
         jumps--
       },
       stop: () => (h.playing = false),
@@ -190,5 +216,5 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc): () => void {
   raf = requestAnimationFrame(loop)
   const resize = new ResizeObserver(() => draw())
   resize.observe(canvas.parentElement!)
-  return () => (cancelAnimationFrame(raf), resize.disconnect(), (canvas.onpointermove = canvas.onpointerdown = canvas.onpointerup = canvas.onpointerleave = null))
+  return () => (cancelAnimationFrame(raf), resize.disconnect(), stopAll(), (canvas.onpointermove = canvas.onpointerdown = canvas.onpointerup = canvas.onpointerleave = null))
 }

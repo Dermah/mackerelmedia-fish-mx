@@ -15,9 +15,9 @@ import { Icon } from './icons'
 import type { ColorEffect } from '../core/color'
 import { fillCss, isGradient } from '../core/fill'
 import { signal } from '@preact/signals'
-import type { Instance, Item, Text } from '../core/model'
+import type { FrameSound, Instance, Item, Text } from '../core/model'
 import { fonts } from '../core/text'
-import { setLabel, setScript, setTween } from '../core/timeline'
+import { setLabel, setScript, setSound, setTween } from '../core/timeline'
 import { parseScript } from '../core/script'
 import { defaultTween, type Tween } from '../core/tween'
 import { keyframeAt } from '../core/model'
@@ -101,6 +101,41 @@ function FrameProps() {
           </>
         )}
       </div>
+      <SoundFields />
+    </div>
+  )
+}
+
+// A keyframe's sound: which, how it syncs, and how many times it loops, as in Flash's frame inspector.
+function SoundFields() {
+  const d = committed.value
+  const k = keyframeAt(layers.value[loc.value.layer], loc.value.frame)
+  const snd = k?.sound
+  const set = (s?: FrameSound) => k && commit(setSound(d, { ...loc.value, frame: k.index }, s))
+  const patch = (p: Partial<FrameSound>) => snd && set({ ...snd, ...p })
+  return (
+    <div class="props-fields">
+      <label>Sound:</label>
+      <select class="field" aria-label="Sound" disabled={!k} value={snd?.id ?? ''}
+        onChange={(e) => set(e.currentTarget.value ? { sync: 'event', loops: 0, ...snd, id: e.currentTarget.value } : undefined)}>
+        <option value="">None</option>
+        {Object.values(d.sounds ?? {}).map((s) => <option value={s.id}>{s.name}</option>)}
+      </select>
+      {snd && (
+        <>
+          <label>Sync:</label>
+          <span>
+            <select class="field" aria-label="Sync" value={snd.sync} onChange={(e) => patch({ sync: e.currentTarget.value as FrameSound['sync'] })}>
+              <option value="event">Event</option>
+              <option value="start">Start</option>
+              <option value="stop">Stop</option>
+              <option value="stream">Stream</option>
+            </select>{' '}
+            Loop: <input class="field" type="number" aria-label="Loop" min="0" max="999" size={3} value={snd.loops}
+              onChange={(e) => patch({ loops: Math.max(0, Math.min(999, Math.round(+e.currentTarget.value) || 0)) })} /> times
+          </span>
+        </>
+      )}
     </div>
   )
 }
@@ -267,6 +302,7 @@ function Library() {
   const d = doc.value
   const syms = Object.values(d.library)
   const bitmaps = Object.values(d.bitmaps ?? {})
+  const sounds = Object.values(d.sounds ?? {})
   const [pickedId, setPicked] = useState<string | null>(null)
   const picked = (pickedId && d.library[pickedId]) || null
   const pickedBitmap = (pickedId && d.bitmaps?.[pickedId]) || null
@@ -309,6 +345,13 @@ function Library() {
     addEventListener('pointercancel', () => done.abort(), { signal: done.signal })
   }
   const remove = (id = pickedId) => {
+    const sound = id ? d.sounds?.[id] : null
+    if (sound) {
+      const timelines = [...d.scenes.map((s) => s.timeline), ...Object.values(d.library).map((s) => s.timeline)]
+      if (timelines.some((t) => t.layers.some((l) => l.keyframes.some((k) => k.sound?.id === sound.id)))) return alert(`"${sound.name}" is in use. Remove it from its frames first.`)
+      const { [sound.id]: _, ...rest } = committed.value.sounds ?? {}
+      return commit({ ...committed.value, sounds: rest })
+    }
     const bitmap = id ? d.bitmaps?.[id] : null
     if (bitmap) {
       if (bitmapUses(d, bitmap.id)) return alert(`"${bitmap.name}" is in use. Delete it from the stage first.`)
@@ -325,7 +368,7 @@ function Library() {
 
   return (
     <div class="library">
-      <div class="library-count">{syms.length + bitmaps.length} item{syms.length + bitmaps.length === 1 ? '' : 's'}</div>
+      <div class="library-count">{syms.length + bitmaps.length + sounds.length} item{syms.length + bitmaps.length + sounds.length === 1 ? '' : 's'}</div>
       <canvas class="library-preview" ref={preview} width={200} height={90} />
       <div class="library-head"><span>Name</span><span>Kind</span></div>
       <ul class="list library-list">
@@ -352,11 +395,24 @@ function Library() {
             <span>Bitmap</span>
           </li>
         ))}
+        {sounds.map((s) => (
+          <li
+            class={s.id === pickedId ? 'selected' : ''}
+            title="Double-click to play"
+            onPointerDown={() => setPicked(s.id)}
+            onDblClick={() => new Audio(s.src).play().catch(() => {})}
+            onContextMenu={(e) => (setPicked(s.id), showContext(e, ['Delete'], { Delete: () => remove(s.id) }))}
+          >
+            <Icon name="sound" />
+            <span class="tl-name">{s.name}</span>
+            <span>Sound</span>
+          </li>
+        ))}
       </ul>
       <div class="tl-foot">
         <button class="tl-btn" title="New Symbol" aria-label="New Symbol" onClick={actions['New Symbol...']}><Icon name="newLayer" /></button>
         <span class="spacer" />
-        <button class="tl-btn" title="Delete" aria-label="Delete Symbol" disabled={!picked && !pickedBitmap} onClick={() => remove()}><Icon name="trash" /></button>
+        <button class="tl-btn" title="Delete" aria-label="Delete Symbol" disabled={!picked && !pickedBitmap && !d.sounds?.[pickedId!]} onClick={() => remove()}><Icon name="trash" /></button>
       </div>
     </div>
   )

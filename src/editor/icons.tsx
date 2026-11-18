@@ -48,6 +48,7 @@ const icons = {
   scene: `<rect x="2.5" y="6.5" width="11" height="7" fill="#fff" stroke="#000"/><path d="M2.5 5.5l11-3" stroke="#000" stroke-width="2"/>`,
   symbol: `<circle cx="6" cy="6" r="3.5" fill="#c33" stroke="#000"/><rect x="7.5" y="7.5" width="6" height="6" fill="#39c" stroke="#000"/>`,
   bitmap: `<rect x="1.5" y="3.5" width="13" height="10" fill="#9cf" stroke="#000"/><path d="M2 13l4-5 3 3 2-2 3 4z" fill="#393"/><circle cx="11" cy="6.5" r="1.3" fill="#fc3"/>`,
+  sound: `<path d="M2.5 6.5h3l4-3v10l-4-3h-3z" fill="#fff" stroke="#000"/><path d="M11.5 6q1.5 2 0 4M13 4.5q3 3.5 0 7" fill="none" stroke="#000"/>`,
   options: `<path d="M2 4.5h8M2 7.5h8M2 10.5h8" stroke="#000"/><path d="M11 6h4l-2 3z"/>`,
   doc: `<path d="M3.5 1.5h6l3 3v10h-9z" fill="#fff" stroke="#000"/><path d="M9.5 1.5v3h3" ${S}/>`,
 }

@@ -1,7 +1,7 @@
 import { convertToSymbol, copyItems, transformSelection } from './items'
 import type { Matrix } from './matrix'
 import { defaultTween, itemsAt, type Tween } from './tween'
-import { keyframeAt, newLayer, setTimeline, timelineOf, type Point, type Doc, type Item, type Keyframe, type Layer, type Loc, type Timeline } from './model'
+import { keyframeAt, newLayer, setTimeline, timelineOf, type FrameSound, type Point, type Doc, type Item, type Keyframe, type Layer, type Loc, type Timeline } from './model'
 
 // A layer's keyframes are contiguous spans starting at frame 0. Every operation here
 // keeps that true by editing durations and then renumbering.
@@ -278,6 +278,13 @@ export const setLabel = (doc: Doc, at: Loc, label: string): Doc =>
   updateLayer(doc, at, at.layer, (l) => {
     const k = keyframeAt(l, at.frame)
     return { ...l, keyframes: l.keyframes.map((x) => (x !== k ? x : label ? { ...x, label } : (({ label: _, ...rest }) => rest)(x))) }
+  })
+
+/** Sets (or with undefined removes) the sound on the keyframe under `at.frame` on layer `at.layer`. */
+export const setSound = (doc: Doc, at: Loc, sound: FrameSound | undefined): Doc =>
+  updateLayer(doc, at, at.layer, (l) => {
+    const k = keyframeAt(l, at.frame)
+    return { ...l, keyframes: l.keyframes.map((x) => (x !== k ? x : sound ? { ...x, sound } : (({ sound: _, ...rest }) => rest)(x))) }
   })
 
 /** Sets (or with '' removes) the actions on the keyframe under `at.frame` on layer `at.layer`. */

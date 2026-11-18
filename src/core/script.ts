@@ -94,7 +94,7 @@ export type Playhead = {
 }
 
 /** Runs calls against the timeline they're on (`own`) or the main timeline (`root`). */
-export function runCalls(calls: Call[], own: Playhead, root: Playhead, openURL: (url: string, target: string) => void) {
+export function runCalls(calls: Call[], own: Playhead, root: Playhead, openURL: (url: string, target: string) => void, stopSounds = () => {}) {
   for (const c of calls) {
     const h = c.root ? root : own
     const [a, b] = c.args
@@ -108,7 +108,7 @@ export function runCalls(calls: Call[], own: Playhead, root: Playhead, openURL: 
     } else if (c.fn === 'nextFrame' || c.fn === 'prevFrame') h.step(c.fn === 'nextFrame' ? 1 : -1)
     else if (c.fn === 'nextScene' || c.fn === 'prevScene') h.scene(c.fn === 'nextScene' ? 1 : -1)
     else if (c.fn === 'getURL') openURL(String(a), b === undefined ? '_blank' : String(b))
-    // stopAllSounds: no sound yet
+    else if (c.fn === 'stopAllSounds') stopSounds()
   }
 }
 
