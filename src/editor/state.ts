@@ -117,8 +117,15 @@ function step(d: number) {
     doc.value = history.value[i]
     selection.value = new Set()
     // The symbol or group being edited, or the layer under the playhead, may no longer exist.
-    // shortcut: a stale in-place matrix is kept if the instance was only moved; re-enter to refresh it.
     while (parents.value.length && !getItems(doc.value, loc.value) && !(timelineOf(doc.value, loc.value) && !loc.value.groups?.length)) exitEdit()
+    // the group or instance being edited in place may have moved: redraw its contents where it now is
+    const chain = [...parents.value, loc.value]
+    for (let i = 1; i < chain.length; i++) {
+      const c = chain[i], item = c.via && !c.isolated ? getItems(doc.value, chain[i - 1])?.find((x) => x.id === c.via) : null
+      if (item && item.type !== 'shape') chain[i] = { ...c, matrix: multiply(chain[i - 1].matrix ?? identity, item.matrix) }
+    }
+    parents.value = chain.slice(0, -1)
+    loc.value = chain[chain.length - 1]
     // undoing Insert Scene can remove the scene being shown
     if (loc.value.scene >= doc.value.scenes.length) goScene(doc.value.scenes.length - 1)
     setLoc({})
@@ -163,8 +170,8 @@ export function enterEdit(item: Group | Instance) {
     parents.value = [...parents.value, loc.value]
     loc.value =
       item.type === 'group'
-        ? { ...loc.value, groups: [...(loc.value.groups ?? []), item.id], matrix }
-        : { scene: loc.value.scene, symbol: item.symbolId, layer: 0, frame: 0, matrix }
+        ? { ...loc.value, groups: [...(loc.value.groups ?? []), item.id], matrix, via: item.id }
+        : { scene: loc.value.scene, symbol: item.symbolId, layer: 0, frame: 0, matrix, via: item.id }
     selection.value = new Set()
   })
 }

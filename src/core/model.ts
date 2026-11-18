@@ -81,7 +81,7 @@ export type Doc = {
  * symbol's when `symbol` is set (edit in place). `groups` descends into nested groups on that
  * keyframe. `matrix` maps the container's coordinates to the stage, for drawing it in place.
  */
-export type Loc = { scene: number; layer: number; frame: number; symbol?: string; groups?: string[]; matrix?: Matrix; isolated?: boolean }
+export type Loc = { scene: number; layer: number; frame: number; symbol?: string; groups?: string[]; matrix?: Matrix; isolated?: boolean; /** the group or instance entered to get here */ via?: string }
 
 export const newId = () => Math.random().toString(36).slice(2, 10)
 
