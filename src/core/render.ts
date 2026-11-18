@@ -1,7 +1,7 @@
 import { keyframeAt, type Cmd, type Doc, type Instance, type Item, type Path, type Sym, type Timeline } from './model'
 import { blockEnd, parentOf, timelineLength } from './timeline'
 import { itemsAt } from './tween'
-import { drawText } from './text'
+import { drawText, textSize } from './text'
 import { fillPath } from './fill'
 import { combine, effectTransform, isNoColor, transformColor, type ColorTransform } from './color'
 
@@ -56,6 +56,10 @@ export type DrawOptions = {
   /** Player only: the frame a movie clip shows, keyed by where it sits (layer and stacking order), so clips play on their own. */
   clip?: (key: string, sym: Sym) => number
   key?: string
+  /** Player only: the frame a button shows (Up, Over or Down); called with the button's transform set on `ctx`. */
+  button?: (key: string, sym: Sym, inst: Instance, head: string, ctx: CanvasRenderingContext2D) => number
+  /** Player only: the key of the movie clip whose timeline is being drawn ('' for the main timeline). */
+  head?: string
   /** The editor: guide layers show, and a mask only masks while it and the layer inside it are both locked (as in Flash). */
   editing?: boolean
 }
@@ -92,8 +96,9 @@ export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[]
         const own = effectTransform(item.effect)
         const ct = isNoColor(own) ? opts.ct : opts.ct ? combine(opts.ct, own) : own
         const key = `${opts.key ?? ''}:${n}:${item.symbolId}`
-        const frame = sym && (sym.kind === 'movieclip' && opts.clip ? opts.clip(key, sym) : symbolFrame(sym, item, local))
-        if (sym && depth < 12) drawTimeline(ctx, doc, sym.timeline, frame || 0, { ...opts, ct, key }, depth + 1)
+        const clip = sym?.kind === 'movieclip' && opts.clip
+        const frame = sym && (clip ? opts.clip!(key, sym) : sym.kind === 'button' && opts.button ? opts.button(key, sym, item, opts.head ?? '', ctx) : symbolFrame(sym, item, local))
+        if (sym && depth < 12) drawTimeline(ctx, doc, sym.timeline, frame || 0, { ...opts, ct, key, head: clip ? key : opts.head }, depth + 1)
       }
       ctx.restore()
     })
@@ -149,3 +154,43 @@ export function drawTimeline(ctx: CanvasRenderingContext2D, doc: Doc, timeline: 
     ctx.restore()
   }
 }
+
+/**
+ * Whether device pixel (x, y) lands on a timeline frame's artwork, drawn with `ctx`'s current
+ * transform: fills, strokes, text boxes, and the contents of groups and instances. A button's Hit frame.
+ */
+export function hitTimeline(ctx: CanvasRenderingContext2D, doc: Doc, timeline: Timeline, frame: number, x: number, y: number, depth = 0): boolean {
+  return timeline.layers.some((l) => {
+    const k = l.kind !== 'guide' && keyframeAt(l, frame)
+    return k && hitItems(ctx, doc, k.items, x, y, depth)
+  })
+}
+
+function hitItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[], x: number, y: number, depth: number): boolean {
+  return items.some((item) => {
+    if (item.type === 'shape')
+      return item.paths.some((p) => {
+        const p2 = path2d(p.cmds)
+        if (p.fill && ctx.isPointInPath(p2, x, y, 'evenodd')) return true
+        if (!p.stroke) return false
+        ctx.lineWidth = p.stroke.width
+        return ctx.isPointInStroke(p2, x, y)
+      })
+    ctx.save()
+    ctx.transform(...item.matrix)
+    const sym = item.type === 'instance' && doc.library[item.symbolId]
+    let hit = false
+    if (item.type === 'group') hit = hitItems(ctx, doc, item.items, x, y, depth + 1)
+    else if (item.type === 'text') {
+      const { w, h } = textSize(item)
+      ctx.beginPath()
+      ctx.rect(0, 0, w, h)
+      hit = ctx.isPointInPath(x, y)
+    } else if (sym && depth < 12) hit = hitTimeline(ctx, doc, sym.timeline, sym.kind === 'button' ? hitFrame(sym) : 0, x, y, depth + 1)
+    ctx.restore()
+    return hit
+  })
+}
+
+/** A button's Hit frame (the fourth), or its Up frame when it has no fourth frame, as in Flash. */
+export const hitFrame = (sym: Sym) => (timelineLength(sym.timeline) >= 4 ? 3 : 0)

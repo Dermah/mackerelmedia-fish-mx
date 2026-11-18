@@ -43,8 +43,7 @@ export function SymbolDialog() {
           <div class="dialog-radios">
             {kinds.map(([kind, label]) => (
               <label>
-                {/* Buttons arrive with interactivity; the option is shown, as in the original, but disabled. */}
-                <input type="radio" name="kind" value={kind} checked={kind === 'movieclip'} disabled={kind === 'button'} /> {label}
+                <input type="radio" name="kind" value={kind} checked={kind === 'movieclip'} /> {label}
               </label>
             ))}
           </div>

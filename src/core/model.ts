@@ -25,7 +25,7 @@ export type Shape = { type: 'shape'; id: string; paths: Path[] }
 /** `pivot` on groups, instances and text: the transformation point (what Free Transform and tweens turn about), in the item's own coordinates. */
 export type Group = { type: 'group'; id: string; matrix: Matrix; items: Item[]; pivot?: Point; locked?: boolean }
 /** A placed copy of a library symbol. Graphic instances play in step with their parent timeline. */
-export type Instance = { type: 'instance'; id: string; symbolId: string; matrix: Matrix; firstFrame?: number; effect?: ColorEffect; pivot?: Point; locked?: boolean }
+export type Instance = { type: 'instance'; id: string; symbolId: string; matrix: Matrix; firstFrame?: number; effect?: ColorEffect; pivot?: Point; locked?: boolean; /** a button instance's `on (...)` actions */ script?: string }
 /** Static text, top-left at the matrix origin. Lines are separated by newlines. */
 export type TextAlign = 'left' | 'center' | 'right' | 'justify'
 export type Text = {
@@ -39,7 +39,7 @@ export type Item = Shape | Group | Instance | Text // grows: Bitmap
 export type SymbolKind = 'graphic' | 'movieclip' | 'button'
 export type Sym = { id: string; name: string; kind: SymbolKind; timeline: Timeline }
 
-export type Keyframe = { index: number; duration: number; items: Item[]; tween?: Tween; /** frame label */ label?: string; /** shape hints a, b, c... (on both ends of a shape tween) */ hints?: Point[] }
+export type Keyframe = { index: number; duration: number; items: Item[]; tween?: Tween; /** frame label */ label?: string; /** shape hints a, b, c... (on both ends of a shape tween) */ hints?: Point[]; /** frame actions (ActionScript subset, see script.ts) */ script?: string }
 export type Layer = {
   name: string
   visible: boolean
@@ -195,6 +195,7 @@ export function parseDoc(text: string): Doc {
       }
       else if (item.type === 'instance') {
         if (!Object.hasOwn(library, item.symbolId)) bad('instance of a missing symbol')
+        if (item.script !== undefined && typeof item.script !== 'string') bad('bad button actions')
         const e = item.effect
         const hex = (c: unknown) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
         if (e !== undefined && !(['brightness', 'alpha'].includes(e?.kind) ? num(e.amount) : e?.kind === 'tint' ? num(e.amount) && hex(e.color) : e?.kind === 'advanced' && Array.isArray(e.ct) && e.ct.length === 8 && e.ct.every(num))) bad('bad colour effect')
@@ -214,6 +215,7 @@ export function parseDoc(text: string): Doc {
         next += k.duration
         checkItems(k.items, 0)
         if (k.label !== undefined && typeof k.label !== 'string') bad('bad frame label')
+        if (k.script !== undefined && typeof k.script !== 'string') bad('bad frame actions')
         if (k.hints !== undefined && !(Array.isArray(k.hints) && k.hints.length <= 26 && k.hints.every((p: any) => num(p?.x) && num(p?.y)))) bad('bad shape hints')
         const t = k.tween
         if (t !== undefined && (!['motion', 'shape'].includes(t?.kind) || (t.blend !== undefined && !['distributive', 'angular'].includes(t.blend)) || !num(t.ease) || !num(t.times) || !['auto', 'none', 'cw', 'ccw'].includes(t.rotate) || typeof t.scale !== 'boolean')) bad('bad tween')

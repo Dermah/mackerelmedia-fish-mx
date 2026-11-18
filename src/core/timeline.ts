@@ -280,6 +280,13 @@ export const setLabel = (doc: Doc, at: Loc, label: string): Doc =>
     return { ...l, keyframes: l.keyframes.map((x) => (x !== k ? x : label ? { ...x, label } : (({ label: _, ...rest }) => rest)(x))) }
   })
 
+/** Sets (or with '' removes) the actions on the keyframe under `at.frame` on layer `at.layer`. */
+export const setScript = (doc: Doc, at: Loc, script: string): Doc =>
+  updateLayer(doc, at, at.layer, (l) => {
+    const k = keyframeAt(l, at.frame)
+    return { ...l, keyframes: l.keyframes.map((x) => (x !== k ? x : script ? { ...x, script } : (({ script: _, ...rest }) => rest)(x))) }
+  })
+
 /** The keyframe at `frame` on layer `at.layer` with its shape hints replaced. */
 export const setHints = (doc: Doc, at: Loc, frame: number, hints: Point[]): Doc =>
   updateLayer(doc, at, at.layer, (l) => {

@@ -629,6 +629,7 @@ addEventListener('keydown', (e) => {
     : k === 'f7' ? blankKeyframe
     : k === 'enter' ? (ctrl ? actions[e.altKey ? 'Test Scene' : 'Test Movie'] : togglePlay)
     : k === 'f2' && e.shiftKey ? openPanel('scene')
+    : k === 'f9' ? openPanel(e.shiftKey ? 'mixer' : ctrl ? 'swatches' : 'actions')
     : k === 'home' ? gotoScene('First Scene')
     : k === 'end' ? gotoScene('Last Scene')
     : k === 'pageup' ? gotoScene('Previous Scene')

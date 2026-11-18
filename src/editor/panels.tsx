@@ -16,7 +16,8 @@ import { fillCss, isGradient } from '../core/fill'
 import { signal } from '@preact/signals'
 import type { Instance, Text } from '../core/model'
 import { fonts } from '../core/text'
-import { setLabel, setTween } from '../core/timeline'
+import { setLabel, setScript, setTween } from '../core/timeline'
+import { parseScript } from '../core/script'
 import { defaultTween, type Tween } from '../core/tween'
 import { keyframeAt } from '../core/model'
 import { goScene, activeColor, baseItems, canEdit, commit, committed, doc, editItems, editSymbol, frameFocus, items, layers, textStyle, loc, parents, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
@@ -527,7 +528,39 @@ function Answers() {
   )
 }
 
-const Actions = () => <div class="answers">ActionScript is not available yet.</div>
+// Actions: the script on the selected button instance, else on the current keyframe (Expert mode only).
+function Actions() {
+  const picked = baseItems.value.filter((i) => selection.value.has(i.id))
+  const inst = picked.length === 1 && picked[0].type === 'instance' && committed.value.library[picked[0].symbolId]?.kind === 'button' ? picked[0] : null
+  const k = inst ? null : keyframeAt(layers.value[loc.value.layer], loc.value.frame)
+  const src = (inst ? inst.script : k?.script) ?? ''
+  const target = inst ? 'b' + inst.id : `f${loc.value.scene}/${loc.value.symbol}/${loc.value.layer}/${k?.index}`
+  const [draft, setDraft] = useState({ target, text: src })
+  const text = draft.target === target ? draft.text : src
+  let error = ''
+  try {
+    const s = parseScript(text)
+    if (inst && s.calls.length) error = 'Button actions go inside on (release) { ... }'
+    if (!inst && s.handlers.length) error = 'on (...) handlers go on a button instance, not a frame'
+  } catch (e) {
+    error = (e as Error).message
+  }
+  const save = (t: string) => {
+    if (t === src) return
+    if (inst) editItems(baseItems.value.map((i) => (i !== inst ? i : t ? { ...inst, script: t } : (({ script: _, ...rest }) => rest)(inst))), true)
+    else if (k) commit(setScript(committed.value, { ...loc.value, frame: k.index }, t))
+  }
+  return (
+    <div class="actions">
+      <div class="actions-for">{inst ? 'Actions for the selected button' : k ? `Actions for frame ${k.index + 1} of ${layers.value[loc.value.layer].name}` : 'Current selection cannot have actions applied to it.'}</div>
+      <textarea class="field" spellcheck={false} aria-label="Actions" disabled={!inst && !k} value={text}
+        placeholder={inst ? 'on (release) {\n  gotoAndPlay(1);\n}' : 'stop();'}
+        onInput={(e) => setDraft({ target, text: e.currentTarget.value })}
+        onChange={(e) => save(e.currentTarget.value.trim())} />
+      <div class={'actions-check' + (error ? ' bad' : '')}>{error || (text.trim() ? 'No errors.' : 'stop() play() gotoAndPlay() gotoAndStop() nextFrame() prevFrame() nextScene() prevScene() getURL()')}</div>
+    </div>
+  )
+}
 
 export type PanelDef = { id: string; title: string; tab: string; open: boolean; body: () => ComponentChildren }
 

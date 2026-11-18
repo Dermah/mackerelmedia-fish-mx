@@ -1,21 +1,114 @@
-import type { Doc, Sym } from '../core/model'
-import { drawTimeline } from '../core/render'
+import type { Doc, Instance, Sym, Timeline } from '../core/model'
+import { drawTimeline, hitFrame, hitTimeline } from '../core/render'
 import { timelineLength } from '../core/timeline'
+import { parseScript, runCalls, safeURL, type Arg, type Playhead, type Script } from '../core/script'
+
+type Scene = { name: string; timeline: Timeline; length: number; start: number }
+/** A timeline being played: the movie's (all scenes end to end) or a movie clip's. */
+type Head = Playhead & { frame: number; playing: boolean; scenes: Scene[]; total: number; enter(): void }
+type Button = { key: string; inst: Instance; head: string }
+
+/** The scene playing at movie frame `f`. */
+const sceneOf = (list: Scene[], f: number) => list.filter((s) => s.start <= f).pop()!
+
+const scripts = new Map<string, Script | null>()
+/** Parsed once per text; a script that doesn't parse does nothing (the Actions panel shows the error). */
+const parsed = (src: string) => {
+  if (!scripts.has(src)) {
+    try {
+      scripts.set(src, parseScript(src))
+    } catch (e) {
+      console.warn('ActionScript:', (e as Error).message)
+      scripts.set(src, null)
+    }
+  }
+  return scripts.get(src)
+}
 
 /**
  * Plays a document into `canvas`, scaled to fit its parent ("Show All") and looping, as a published
  * movie does. Scenes play in order. Movie clips run their own timelines from when they appear.
+ * Frame actions and buttons work (see core/script.ts for the ActionScript understood).
  * Returns a function that stops playback.
  */
 export function playMovie(canvas: HTMLCanvasElement, doc: Doc): () => void {
   const ctx = canvas.getContext('2d')!
-  const scenes = doc.scenes.map((s) => ({ timeline: s.timeline, length: Math.max(1, timelineLength(s.timeline)) }))
-  const total = scenes.reduce((n, s) => n + s.length, 0)
-  let tick = 0
-  let clips = new Map<string, number>() // clip key -> tick it appeared
-  let seen = new Map<string, number>()
+  let heads = new Map<string, Head>() // movie clips by where they sit
+  let seen = new Map<string, Head>()
+  let over: Button | null = null // the button under the pointer at the last draw
+  let down: Button | null = null // the button pressed
+  let pointer: { x: number; y: number } | null = null
 
-  const draw = () => {
+  const openURL = (url: string, target: string) => (safeURL(url) ? window.open(url, target, 'noopener') : console.warn('getURL: only http(s) and mailto links open'))
+  const run = (src: string | undefined, own: Head, event?: string) => {
+    const s = src && parsed(src)
+    if (!s) return
+    if (!event) return runCalls(s.calls, own, main, openURL)
+    for (const h of s.handlers) if (h.events.includes(event)) runCalls(h.calls, own, main, openURL)
+  }
+
+  const makeHead = (scenes: { name: string; timeline: Timeline }[]): Head => {
+    let start = 0
+    const list = scenes.map((s) => {
+      const length = Math.max(1, timelineLength(s.timeline))
+      return { ...s, length, start: (start += length) - length }
+    })
+    let jumps = 0 // a goto inside the frame it goes to would loop forever
+    const h: Head = {
+      frame: 0,
+      playing: true,
+      scenes: list,
+      total: start,
+      enter() {
+        if (jumps > 16) return
+        jumps++
+        const s = sceneOf(list, h.frame)
+        for (const l of s.timeline.layers) for (const k of l.keyframes) if (k.index === h.frame - s.start && k.script) run(k.script, h)
+        jumps--
+      },
+      stop: () => (h.playing = false),
+      play: () => (h.playing = true),
+      goto(frame: Arg, play: boolean, scene?: Arg) {
+        const cur = sceneOf(list, h.frame)
+        const s = scene === undefined ? cur : typeof scene === 'number' ? list[scene] : list.find((x) => x.name === scene)
+        if (!s) return
+        let f: number | undefined
+        if (typeof frame === 'number') f = s.start + Math.min(Math.max(0, Math.floor(frame)), s.length - 1)
+        else
+          // a label: in the scene first, then anywhere in the movie
+          for (const x of [s, ...list.filter((x) => x !== s)]) {
+            const k = x.timeline.layers.flatMap((l) => l.keyframes).find((k) => k.label === frame)
+            if (k) {
+              f = x.start + k.index
+              break
+            }
+          }
+        if (f === undefined) return
+        h.playing = play
+        h.frame = f
+        h.enter()
+      },
+      step(by) {
+        h.goto(h.frame + by - sceneOf(list, h.frame).start, false)
+      },
+      scene(by) {
+        const i = list.findIndex((s) => s.start <= h.frame && h.frame < s.start + s.length) + by
+        if (list[i]) h.goto(0, h.playing, i)
+      },
+    }
+    return h
+  }
+  const main = makeHead(doc.scenes)
+
+  const advance = (h: Head) => {
+    if (!h.playing) return
+    const next = (h.frame + 1) % h.total
+    if (next === h.frame) return
+    h.frame = next
+    h.enter()
+  }
+
+  const draw = (again = true) => {
     const box = canvas.parentElement!.getBoundingClientRect()
     const dpr = devicePixelRatio
     const w = Math.round(box.width * dpr), h = Math.round(box.height * dpr)
@@ -30,17 +123,56 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc): () => void {
     ctx.beginPath()
     ctx.rect(0, 0, doc.width, doc.height)
     ctx.clip() // like the Flash player, nothing shows outside the stage
-    let f = tick % total
-    const scene = scenes.find((s) => (f < s.length ? true : ((f -= s.length), false)))!
+    const scene = sceneOf(main.scenes, main.frame)
+    let hovered = null as Button | null
     const clip = (key: string, sym: Sym) => {
-      const born = clips.get(key) ?? tick
-      seen.set(key, born)
-      return (tick - born) % Math.max(1, timelineLength(sym.timeline))
+      let c = heads.get(key) ?? seen.get(key)
+      if (!c) {
+        c = makeHead([{ name: '', timeline: sym.timeline }])
+        seen.set(key, c)
+        c.enter()
+      }
+      seen.set(key, c)
+      return c.frame
     }
-    drawTimeline(ctx, doc, scene.timeline, f, { clip })
+    const button = (key: string, sym: Sym, inst: Instance, head: string, g: CanvasRenderingContext2D) => {
+      // drawn bottom to top, so the last button hit is the topmost
+      if (pointer && hitTimeline(g, doc, sym.timeline, hitFrame(sym), pointer.x, pointer.y)) hovered = { key, inst, head }
+      const state = over?.key === key ? (down?.key === key ? 2 : 1) : 0
+      return Math.min(state, timelineLength(sym.timeline) - 1)
+    }
+    drawTimeline(ctx, doc, scene.timeline, main.frame - scene.start, { clip, button })
     ctx.restore()
-    ;[clips, seen] = [seen, new Map()] // clips not drawn this frame have left the stage and restart if they return
+    ;[heads, seen] = [seen, new Map()] // clips not drawn this frame have left the stage and restart if they return
+    if (hovered?.key !== over?.key) {
+      if (over && !down) fire(over, 'rollOut')
+      over = hovered
+      if (over && !down) fire(over, 'rollOver')
+      canvas.style.cursor = over ? 'pointer' : ''
+      if (again) draw(false) // show the new state now (once: a rollOver jump could otherwise ping-pong)
+    }
   }
+  const fire = (b: Button, event: string) => run(b.inst.script, (b.head && heads.get(b.head)) || main, event)
+
+  const at = (e: PointerEvent) => {
+    const r = canvas.getBoundingClientRect()
+    pointer = { x: ((e.clientX - r.left) * canvas.width) / r.width, y: ((e.clientY - r.top) * canvas.height) / r.height }
+    draw()
+  }
+  canvas.onpointermove = at
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId)
+    at(e)
+    down = over
+    if (down) (fire(down, 'press'), draw())
+  }
+  canvas.onpointerup = (e) => {
+    at(e)
+    const b = down
+    down = null
+    if (b) (fire(b, b.key === over?.key ? 'release' : 'releaseOutside'), draw())
+  }
+  canvas.onpointerleave = (e) => e.pointerType === 'mouse' && !down && ((pointer = null), draw())
 
   let raf = 0
   let last = performance.now()
@@ -49,12 +181,14 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc): () => void {
     const step = 1000 / doc.fps
     if (now - last < step) return
     last = now - ((now - last) % step)
-    tick++
+    advance(main)
+    for (const c of heads.values()) advance(c)
     draw()
   }
+  main.enter()
   draw()
   raf = requestAnimationFrame(loop)
-  const resize = new ResizeObserver(draw)
+  const resize = new ResizeObserver(() => draw())
   resize.observe(canvas.parentElement!)
-  return () => (cancelAnimationFrame(raf), resize.disconnect())
+  return () => (cancelAnimationFrame(raf), resize.disconnect(), (canvas.onpointermove = canvas.onpointerdown = canvas.onpointerup = canvas.onpointerleave = null))
 }

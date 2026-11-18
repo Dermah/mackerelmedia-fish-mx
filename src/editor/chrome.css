@@ -1240,3 +1240,34 @@ input.tl-name {
 .span.tween.shape {
   background-color: #cfc;
 }
+
+/* Actions panel: one script box, and a line saying whether it parses */
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px;
+  height: 100%;
+  box-sizing: border-box;
+}
+.actions textarea {
+  flex: 1;
+  min-height: 60px;
+  resize: none;
+  font: 12px 'Courier New', monospace;
+  white-space: pre;
+}
+.actions-check.bad {
+  color: #c00;
+}
+/* a keyframe with actions: a small "a" on it, as in Flash */
+.span-script {
+  position: absolute;
+  left: 1px;
+  top: -2px;
+  font: bold 9px sans-serif;
+  pointer-events: none;
+}
+.span-script + .span-label {
+  left: 8px;
+}
