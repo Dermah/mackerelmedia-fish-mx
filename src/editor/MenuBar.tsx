@@ -55,6 +55,13 @@ function MenuItems({ items, runs, menu }: { items: readonly string[]; runs?: Run
   )
 }
 
+// opens under its title, shifted left only as far as needed to stay on screen
+const keepOnScreen = (el: HTMLElement | null) => {
+  if (!el) return
+  const over = el.getBoundingClientRect().right - (document.documentElement.clientWidth - 2) // innerWidth grows with the overflow on phones
+  if (over > 0) el.style.left = `${-Math.min(over, el.parentElement!.getBoundingClientRect().left)}px`
+}
+
 export function MenuBar() {
   return (
     <nav class="menubar" onPointerDown={(e) => e.stopPropagation()}>
@@ -66,7 +73,7 @@ export function MenuBar() {
         >
           {title}
           {open.value === i && (
-            <div class="menu" role="menu" onPointerDown={(e) => e.stopPropagation()}>
+            <div class="menu" role="menu" ref={keepOnScreen} onPointerDown={(e) => e.stopPropagation()}>
               <MenuItems items={items} runs={menuRuns[title]} menu={title} />
             </div>
           )}
