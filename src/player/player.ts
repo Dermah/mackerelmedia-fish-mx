@@ -185,6 +185,7 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false): (
     pointer = { x: ((e.clientX - r.left) * canvas.width) / r.width, y: ((e.clientY - r.top) * canvas.height) / r.height }
     draw()
   }
+  canvas.style.touchAction = 'none' // otherwise a tap that drifts turns into a pan and cancels the release
   canvas.onpointermove = at
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId)
