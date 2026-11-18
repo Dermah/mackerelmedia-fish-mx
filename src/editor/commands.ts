@@ -7,12 +7,13 @@ import { textSizes } from './menus'
 import { drawText, fonts, letters, textSize } from '../core/text'
 import { outlineCmds, traceMask } from '../core/trace'
 import { mergeAdd } from '../core/merge'
-import { neighbours, smoothCmds, straightenCmds } from '../core/geom'
-import { finishPen, penBusy } from './stageTools'
+import { bounds, neighbours, smoothCmds, straightenCmds } from '../core/geom'
+import { tweenEnd } from '../core/tween'
+import { finishPen, penBusy, showShapeHints } from './stageTools'
 import { publish, testing } from './TestMovie'
 import { apply, multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
-import { emptyDoc, getItems, getPaths, type Path, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
-import { addFolder, setLayers, addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
+import { keyframeAt, emptyDoc, getItems, getPaths, type Path, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect } from '../core/model'
+import { setHints, addFolder, setLayers, addLayer, reverseFrames, layerLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
@@ -137,6 +138,32 @@ const openPanel = (id: string) => () => {
 }
 const windowPanels: Record<string, string> = {
   Scene: 'scene', Timeline: 'timeline', Properties: 'props', Actions: 'actions', 'Color Mixer': 'mixer', 'Color Swatches': 'swatches', Library: 'library', Components: 'components', Answers: 'answers',
+}
+
+// Shape hints (Modify > Shape): added in the middle of both shapes, then dragged into place
+function shapeTweenHere() {
+  const l = layers.value[loc.value.layer], k = l && keyframeAt(l, loc.value.frame)
+  const end = k?.tween?.kind === 'shape' ? tweenEnd(l, k) : null
+  return end ? { k: k!, end } : null
+}
+const middle = (items: Item[]) => {
+  const all = items.flatMap((i) => (i.type === 'shape' ? i.paths.flatMap((p) => p.cmds) : []))
+  const b = bounds(all)
+  return { x: b.x + b.w / 2, y: b.y + b.h / 2 }
+}
+const addHint = () => {
+  const t = shapeTweenHere(), n = t?.k.hints?.length ?? 0
+  if (!t || n >= 26) return
+  const ends = (t.end.hints ?? []).slice(0, n)
+  while (ends.length < n) ends.push(middle(t.end.items))
+  let d = setHints(committed.value, loc.value, t.k.index, [...(t.k.hints ?? []), middle(t.k.items)])
+  d = setHints(d, loc.value, t.end.index, [...ends, middle(t.end.items)])
+  commit(d)
+  setLoc({ frame: t.k.index }) // hints show on the keyframes
+}
+const removeHints = () => {
+  const t = shapeTweenHere()
+  if (t) commit(setHints(setHints(committed.value, loc.value, t.k.index, []), loc.value, t.end.index, []))
 }
 
 // Scenes: Insert > Scene, Remove Scene, View > Goto
@@ -486,6 +513,9 @@ export const actions: Record<string, () => void> = {
   'Step Backward': stepBy(-1),
   'Loop Playback': () => (loopPlayback.value = !loopPlayback.value),
   'Play All Scenes': () => (playAllScenes.value = !playAllScenes.value),
+  'Add Shape Hint': addHint,
+  'Remove All Hints': removeHints,
+  'Show Shape Hints': () => (showShapeHints.value = !showShapeHints.value),
   'Windows Classic': () => (macTheme.value = false),
   'Mac OS X': () => (macTheme.value = true),
   'Test Scene': () => (stop(), (testing.value = { ...committed.value, scenes: [committed.value.scenes[loc.value.scene]] })),
@@ -507,6 +537,7 @@ export const actions: Record<string, () => void> = {
 export const checks: Record<string, () => boolean> = {
   'Loop Playback': () => loopPlayback.value,
   'Play All Scenes': () => playAllScenes.value,
+  'Show Shape Hints': () => showShapeHints.value,
   'Windows Classic': () => !macTheme.value,
   'Mac OS X': () => macTheme.value,
   Outlines: () => viewOutlines.value,
@@ -542,6 +573,8 @@ addEventListener('keydown', (e) => {
     // longest modifier combinations first: Ctrl+Alt+Shift+O must not reach Ctrl+O
     ctrl && e.altKey && e.shiftKey && k === 'o' ? actions.Outlines
     : ctrl && e.altKey && k === 's' ? actions['Scale and Rotate...']
+    : ctrl && e.shiftKey && k === 'h' ? addHint
+    : ctrl && e.altKey && k === 'h' ? actions['Show Shape Hints']
     : ctrl && e.altKey && k === 'l' ? actions[e.shiftKey ? 'Unlock All' : 'Lock']
     : ctrl && e.shiftKey && k === 'l' ? actions['Align Left']
     : ctrl && e.shiftKey && k === 'c' ? actions['Align Center']

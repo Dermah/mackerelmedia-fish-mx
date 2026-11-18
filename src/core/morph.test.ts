@@ -47,3 +47,12 @@ test('lines meeting end to end morph as one outline', () => {
   expect(morphAt(m, 0)[0].cmds.at(-1)).toEqual(['Z'])
   expect(bounds(morphAt(m, 0)[0].cmds)).toEqual({ x: 0, y: 0, w: 100, h: 100 })
 })
+
+test('a shape hint decides which point goes where', () => {
+  // a square to the same square: unhinted it stays still; hinted, its top-left corner travels to the bottom-right
+  const m0 = prepareMorph([sq], [sq])
+  expect(morphAt(m0, 0.5)[0].cmds[0]).toEqual(['M', 0, 0])
+  const m1 = prepareMorph([sq], [sq], [[{ x: 0, y: 0 }, { x: 100, y: 100 }]])
+  const [, x, y] = morphAt(m1, 1)[0].cmds[0] as [string, number, number]
+  expect([x, y]).toEqual([100, 100])
+})

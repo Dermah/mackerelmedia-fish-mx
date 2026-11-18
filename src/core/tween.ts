@@ -1,6 +1,6 @@
 import { effectTransform, isNoColor, lerpTransform } from './color'
 import type { Matrix } from './matrix'
-import type { Item, Keyframe, Layer, Path } from './model'
+import type { Item, Keyframe, Layer, Path, Point } from './model'
 import { morphAt, prepareMorph, type Morph } from './morph'
 
 /** A motion or shape tween, stored on the keyframe it starts from. It runs to the next keyframe on the layer. */
@@ -85,7 +85,10 @@ const drawing = (items: Item[]): Path[] => items.flatMap((i) => (i.type === 'sha
 const morphs = new WeakMap<Keyframe, { end: Keyframe; m: Morph[] }>()
 function shapeAt(k: Keyframe, end: Keyframe, t: number): Item[] {
   let m = morphs.get(k)
-  if (m?.end !== end) morphs.set(k, (m = { end, m: prepareMorph(drawing(k.items), drawing(end.items)) }))
+  if (m?.end !== end) {
+    const hints = (k.hints ?? []).flatMap((p, i): [Point, Point][] => (end.hints?.[i] ? [[p, end.hints[i]]] : []))
+    morphs.set(k, (m = { end, m: prepareMorph(drawing(k.items), drawing(end.items), hints) }))
+  }
   const shape = k.items.find((i) => i.type === 'shape')
   const paths = morphAt(m.m, t)
   // groups and symbols on a shape-tweened keyframe stay put, as in Flash

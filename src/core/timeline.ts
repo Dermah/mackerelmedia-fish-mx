@@ -1,6 +1,6 @@
 import { convertToSymbol, copyItems } from './items'
 import { defaultTween, itemsAt, type Tween } from './tween'
-import { keyframeAt, newLayer, setTimeline, timelineOf, type Doc, type Keyframe, type Layer, type Loc, type Timeline } from './model'
+import { keyframeAt, newLayer, setTimeline, timelineOf, type Point, type Doc, type Keyframe, type Layer, type Loc, type Timeline } from './model'
 
 // A layer's keyframes are contiguous spans starting at frame 0. Every operation here
 // keeps that true by editing durations and then renumbering.
@@ -239,4 +239,11 @@ export const setLabel = (doc: Doc, at: Loc, label: string): Doc =>
   updateLayer(doc, at, at.layer, (l) => {
     const k = keyframeAt(l, at.frame)
     return { ...l, keyframes: l.keyframes.map((x) => (x !== k ? x : label ? { ...x, label } : (({ label: _, ...rest }) => rest)(x))) }
+  })
+
+/** The keyframe at `frame` on layer `at.layer` with its shape hints replaced. */
+export const setHints = (doc: Doc, at: Loc, frame: number, hints: Point[]): Doc =>
+  updateLayer(doc, at, at.layer, (l) => {
+    const k = keyframeAt(l, frame)
+    return { ...l, keyframes: l.keyframes.map((x) => (x !== k ? x : hints.length ? { ...x, hints } : (({ hints: _, ...rest }) => rest)(x))) }
   })

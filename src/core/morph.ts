@@ -48,12 +48,13 @@ function grow(segs: Point[][], n: number): Point[][] {
 }
 const reverse = (segs: Point[][]) => [...segs].reverse().map((s) => [s[3], s[2], s[1], s[0]])
 /** `b` turned (if closed) and maybe reversed so its anchors sit nearest `a`'s, piece for piece. */
-function align(a: Point[][], b: Point[][], closed: boolean): Point[][] {
+function align(a: Point[][], b: Point[][], closed: boolean, pins: [number, Point][] = []): Point[][] {
   let best = b, bestCost = Infinity
   for (const dir of [b, reverse(b)])
     for (let k = 0; k < (closed ? dir.length : 1); k++) {
       const turned = [...dir.slice(k), ...dir.slice(0, k)]
-      let cost = 0
+      // shape hints outweigh everything: piece i must start at its hint's place on the end shape
+      let cost = pins.reduce((n, [i, p]) => n + 1e6 * ((turned[i][0].x - p.x) ** 2 + (turned[i][0].y - p.y) ** 2), 0)
       for (let i = 0; i < a.length && cost < bestCost; i++) cost += (a[i][0].x - turned[i][0].x) ** 2 + (a[i][0].y - turned[i][0].y) ** 2
       if (cost < bestCost) (bestCost = cost), (best = turned)
     }
@@ -69,14 +70,26 @@ const collapsed = (r: Ring): Ring => {
 }
 
 /** Two outlines made ready to blend: the same pieces in the same order. */
-function match(a: Ring[], b: Ring[]): [Ring[], Ring[]] {
+const nearest = (segs: Point[][], p: Point) => {
+  let best = 0, d = Infinity
+  segs.forEach((s, i) => {
+    const e = Math.hypot(s[0].x - p.x, s[0].y - p.y)
+    if (e < d) (d = e), (best = i)
+  })
+  return { i: best, d }
+}
+/** Hint pairs (start point, end point) belonging to ring `r` of `a`: those nearest it of all the rings. */
+const pinsFor = (a: Ring[], r: number, segs: Point[][], hints: [Point, Point][]): [number, Point][] =>
+  hints.filter(([p]) => a.every((o, j) => nearest(o.segs, p).d >= nearest(a[r].segs, p).d || j === r)).map(([p, q]) => [nearest(segs, p).i, q])
+
+function match(a: Ring[], b: Ring[], hints: [Point, Point][] = []): [Ring[], Ring[]] {
   const n = Math.max(a.length, b.length), A: Ring[] = [], B: Ring[] = []
   for (let i = 0; i < n; i++) {
     const p = a[i] ?? collapsed(b[i]), q = b[i] ?? collapsed(a[i])
     const k = Math.max(p.segs.length, q.segs.length, 16) // enough points along both that the least-movement turn is clear
     const ps = grow(p.segs, k)
     A.push({ segs: ps, closed: p.closed })
-    B.push({ segs: align(ps, grow(q.segs, k), p.closed && q.closed), closed: q.closed })
+    B.push({ segs: align(ps, grow(q.segs, k), p.closed && q.closed, a[i] ? pinsFor(a, i, ps, hints) : []), closed: q.closed })
   }
   return [A, B]
 }
@@ -129,7 +142,7 @@ function chains(lines: Path[]): { path: Path; rings: Ring[] }[] {
 
 export type Morph = { from: Path; to: Path; a: Ring[]; b: Ring[] }
 /** Pairs and matches two keyframes' paths once; `morphAt` then blends them for any frame cheaply. */
-export function prepareMorph(from: Path[], to: Path[]): Morph[] {
+export function prepareMorph(from: Path[], to: Path[], hints: [Point, Point][] = []): Morph[] {
   const out: Morph[] = []
   for (const kind of ['fill', 'stroke'] as const) {
     const pick = (list: Path[]) => {
@@ -139,7 +152,7 @@ export function prepareMorph(from: Path[], to: Path[]): Morph[] {
     const A = pick(from).filter((c) => c.rings.length), B = pick(to).filter((c) => c.rings.length)
     for (let i = 0; i < Math.max(A.length, B.length); i++) {
       const ra = A[i]?.rings, rb = B[i]?.rings
-      const [a, b] = match(ra ?? rb!.map(collapsed), rb ?? ra!.map(collapsed))
+      const [a, b] = match(ra ?? rb!.map(collapsed), rb ?? ra!.map(collapsed), hints)
       out.push({ from: (A[i] ?? B[i]).path, to: (B[i] ?? A[i]).path, a, b })
     }
   }

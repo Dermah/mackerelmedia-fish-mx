@@ -7,6 +7,8 @@ import { textSize } from '../core/text'
 import { dragGradient, fillFor, gradientHandles, isGradient, transformFill, type Fill, type GradHandle, type Gradient } from '../core/fill'
 import { connected, cutOut, eraseArea, mergeAdd, regionAt } from '../core/merge'
 import { path2d } from '../core/render'
+import { setHints } from '../core/timeline'
+import { tweenEnd } from '../core/tween'
 import {
   baseItems, basePaths, brushSize, coarse, eraserSize, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
   lasso, marquee, parents, textEdit, textStyle, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
@@ -423,7 +425,25 @@ const fillTransform: StageTool = {
   cancel: () => void (gripping = null),
 }
 
-let mode: 'move' | 'marquee' | 'reshape' | null = null
+// Shape hints: lettered circles on the keyframes at either end of a shape tween, dragged with the Arrow
+// tool onto matching points of the two shapes. Yellow on the start, green on the end, red while off an outline.
+export const showShapeHints = signal(true)
+/** The shape tween the current frame starts or ends, when it's on that keyframe: where hints show and move. */
+export function hintSpot(): { frame: number; hints: Point[]; role: 'start' | 'end' } | null {
+  const l = layers.value[loc.value.layer], f = loc.value.frame
+  const k = l && showShapeHints.value && keyframeAt(l, f)
+  if (!k || k.index !== f) return null
+  if (k.tween?.kind === 'shape' && tweenEnd(l, k)) return { frame: f, hints: k.hints ?? [], role: 'start' }
+  const prev = l.keyframes.find((x) => x.index + x.duration === f)
+  return prev?.tween?.kind === 'shape' && tweenEnd(l, prev) === k ? { frame: f, hints: k.hints ?? [], role: 'end' } : null
+}
+const onOutline = (pt: Point) => {
+  scratch.lineWidth = 6 / pxScale()
+  return paths.value.some((p) => scratch.isPointInStroke(path2d(p.cmds), pt.x, pt.y))
+}
+let hintDrag: { i: number; frame: number; hints: Point[] } | null = null
+
+let mode: 'move' | 'marquee' | 'reshape' | 'hint' | null = null
 // Arrow tool on an unselected line: drag its end to move the corner, or its middle to bend it.
 let reshape: { at: Point } | { id: string; i: number } | null = null
 let lastClick = { id: '', t: 0 }
@@ -445,6 +465,9 @@ function dropMoved(off: Point) {
 const arrow: StageTool = {
   down(e) {
     start = e
+    const spot = hintSpot(), reach = touchReach() * 1.5
+    const grab = spot ? spot.hints.findIndex((p) => Math.hypot(p.x - e.pt.x, p.y - e.pt.y) < reach) : -1
+    if (spot && grab >= 0) return void ((hintDrag = { i: grab, frame: spot.frame, hints: spot.hints }), (mode = 'hint'))
     const h = hit(e.pt)
     const now = performance.now()
     const double = lastClick.id === (h?.id ?? 'none') && now - lastClick.t < 400
@@ -472,6 +495,12 @@ const arrow: StageTool = {
     mode = sel.has(h.id) ? 'move' : null
   },
   move(e) {
+    if (mode === 'hint' && hintDrag && dragged(e)) {
+      // hints snap to the nearest point of an outline, as Flash's did
+      let to = e.pt, best = touchReach() * 1.5
+      for (const p of paths.value) for (const { p: a } of anchorPoints(p.cmds)) if (Math.hypot(a.x - e.pt.x, a.y - e.pt.y) < best) (best = Math.hypot(a.x - e.pt.x, a.y - e.pt.y)), (to = a)
+      doc.value = setHints(committed.value, loc.value, hintDrag.frame, hintDrag.hints.map((p, i) => (i === hintDrag!.i ? to : p)))
+    }
     if (mode === 'marquee') marquee.value = rectFrom(start.pt, e.pt)
     else if (mode === 'move' && (dragOffset.value || dragged(e))) dragOffset.value = { x: e.pt.x - start.pt.x, y: e.pt.y - start.pt.y }
     else if (mode === 'reshape' && reshape && dragged(e))
@@ -481,7 +510,9 @@ const arrow: StageTool = {
   },
   up(e) {
     const off = dragOffset.value
-    if (mode === 'reshape') {
+    if (mode === 'hint') {
+      if (dragged(e)) commit(doc.value)
+    } else if (mode === 'reshape') {
       if (dragged(e)) commit(doc.value)
       else if (reshape) selection.value = new Set([hit(start.pt)!.id]) // just a click: select the line
     } else if (off) dropMoved(off)
@@ -501,6 +532,7 @@ const arrow: StageTool = {
   },
   cancel() {
     mode = null
+    hintDrag = null
     reshape = null
     marquee.value = null
     dragOffset.value = null
@@ -888,6 +920,24 @@ export function drawOverlay(ctx: CanvasRenderingContext2D) {
     ctx.strokeStyle = '#000'
     ctx.lineWidth = px
     ctx.strokeRect(m.x, m.y, m.w, m.h)
+  }
+  const spot = hintSpot()
+  if (spot) {
+    const r = (coarse ? 11 : 7) * px
+    ctx.font = `bold ${r * 1.4}px Tahoma, sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineWidth = px
+    spot.hints.forEach((p, i) => {
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, r, 0, 2 * Math.PI)
+      ctx.fillStyle = !onOutline(p) ? '#f33' : spot.role === 'start' ? '#fe0' : '#4c4'
+      ctx.fill()
+      ctx.strokeStyle = '#000'
+      ctx.stroke()
+      ctx.fillStyle = '#000'
+      ctx.fillText(String.fromCharCode(97 + i), p.x, p.y + px)
+    })
   }
   ctx.restore()
 }
