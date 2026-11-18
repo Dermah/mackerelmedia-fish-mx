@@ -227,6 +227,8 @@ const dropper: StageTool = {
 
 /** Paint Bucket and Brush option: a gradient spans the whole stage, and each fill shows its part of it. */
 export const lockFill = signal(false)
+/** Paint Bucket option: how wide a gap between lines still counts as closed, in screen pixels (Flash's default: small). */
+export const gapSize = signal(4)
 const paintFill = (color: Fill, cmds: Cmd[]): Fill =>
   lockFill.value && isGradient(color)
     ? transformFill(fillFor(color, rectCmds({ x: 0, y: 0 }, { x: doc.value.width, y: doc.value.height })), invert(ctxMatrix.value))
@@ -241,7 +243,7 @@ const paintBucket: StageTool = {
     const list = basePaths.value
     if (h?.part === 'fill') return editPaths(list.map((p) => (p.id === h.path.id ? { ...p, fill: paintFill(color, p.cmds) } : p)), true)
     if (h) return
-    const area = regionAt(list, e.pt)
+    const area = regionAt(list, e.pt, gapSize.value / pxScale())
     // empty space between lines: nothing to cut (merging would erase the lines on its edge); drawn first, under them
     if (area) editPaths([{ id: newId(), cmds: area, fill: paintFill(color, area) }, ...list], true)
   },

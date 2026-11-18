@@ -108,3 +108,17 @@ test('bending a curve carries the part of a fill edge that runs along it', async
   }
   expect(best).toBeLessThan(0.5)
 })
+
+test('the bucket can close small gaps between lines', () => {
+  // a triangle whose last side stops 4 short of the first corner
+  let tri: Path[] = []
+  for (const [a, b] of [[{ x: 0, y: 0 }, { x: 100, y: 0 }], [{ x: 100, y: 0 }, { x: 50, y: 80 }], [{ x: 50, y: 80 }, { x: 2.5, y: 3.8 }]])
+    tri = mergeAdd(tri, [{ id: String(tri.length), cmds: lineCmds(a, b), stroke }])
+  expect(regionAt(tri, { x: 50, y: 30 })).toBeNull() // leaks out through the gap
+  const area = regionAt(tri, { x: 50, y: 30 }, 10)!
+  expect(area).not.toBeNull()
+  const b = bounds(area)
+  expect(b.x).toBeLessThan(1) // reaches right into the corners
+  expect(b.w).toBeGreaterThan(98)
+  expect(b.y + b.h).toBeGreaterThan(79)
+})

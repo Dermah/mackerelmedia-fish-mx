@@ -1,7 +1,7 @@
 import { Icon, type IconName } from './icons'
 import { actions } from './commands'
 import { ColorButton } from './ColorButton'
-import { lassoPolygon, lockFill } from './stageTools'
+import { gapSize, lassoPolygon, lockFill } from './stageTools'
 import { snapOn, activeColor, brushSize, eraserSize, fillColor, mods, setColor, strokeColor, tool } from './state'
 
 type Tool = [id: IconName, name: string, key: string]
@@ -97,6 +97,14 @@ export function ToolsPanel() {
       </div>
       <div class="tools-title">Options</div>
       {(tool.value === 'brush' || tool.value === 'eraser') && <SizeMenu size={tool.value === 'brush' ? brushSize : eraserSize} />}
+      {tool.value === 'paintBucket' && (
+        <select class="field tool-size" aria-label="Gap Size" value={gapSize.value} onChange={(e) => (gapSize.value = +e.currentTarget.value)}>
+          <option value={0}>Don't Close Gaps</option>
+          <option value={4}>Close Small Gaps</option>
+          <option value={10}>Close Medium Gaps</option>
+          <option value={20}>Close Large Gaps</option>
+        </select>
+      )}
       <div class="tool-grid">
         <Flat icon="magnet" label="Snap to Objects" on={snapOn.value} run={() => (snapOn.value = !snapOn.value)} />
         {tool.value === 'lasso' ? <Flat icon="lassoPolygon" label="Polygon Mode" on={lassoPolygon.value} run={() => (lassoPolygon.value = !lassoPolygon.value)} />

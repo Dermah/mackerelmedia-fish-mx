@@ -188,12 +188,31 @@ export function eraseArea(list: Path[], cmds: Cmd[]): Path[] {
  * The area enclosed by lines around `pt`, for the Paint Bucket: everything except the lines,
  * split into regions; the one under the point, unless it is the open area outside them all.
  */
-export function regionAt(list: Path[], pt: Point): Cmd[] | null {
+export function regionAt(list: Path[], pt: Point, gap = 0): Cmd[] | null {
   const lines = list.filter((p) => p.stroke).map((p) => toPaper(p.cmds))
   if (!lines.length) return null
+  const all = lines.flatMap(strands)
+  if (!all.length) return null
+  // Closing gaps: each line end that touches nothing is bridged by a straight wall to the nearest line
+  // (or its own other end) within `gap`, as Flash's Close Gaps options do.
+  if (gap > 0)
+    for (const s of [...all]) {
+      if (s.closed) continue
+      for (const e of [s.firstSegment.point, s.lastSegment.point]) {
+        const others = all.filter((t) => t !== s)
+        if (others.some((t) => t.getNearestPoint(e).getDistance(e) < 0.1)) continue // joined to something
+        const other = e === s.firstSegment.point ? s.lastSegment.point : s.firstSegment.point
+        let to = other.getDistance(e) < gap ? other : null
+        for (const t of others) {
+          const q = t.getNearestPoint(e)
+          if (q.getDistance(e) < (to ? to.getDistance(e) : gap)) to = q
+        }
+        if (to) all.push(new paper.Path.Line({ from: e, to, insert: false }))
+      }
+    }
   // walls a little thicker than a hairline so their joins overlap cleanly; the lines drawn on top hide the gap
-  let walls: Item = band(strands(lines[0])[0], 0.2)
-  for (const l of lines) for (const s of strands(l)) walls = walls.unite(band(s, 0.2), { insert: false }) as Item
+  let walls: Item = band(all[0], 0.2)
+  for (const s of all) walls = walls.unite(band(s, 0.2), { insert: false }) as Item
   const box = walls.bounds.expand(20)
   const room = new paper.Path.Rectangle({ rectangle: box, insert: false })
   const at = new paper.Point(pt.x, pt.y)
