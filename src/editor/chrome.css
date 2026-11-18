@@ -1292,3 +1292,14 @@ input.tl-name {
 .ct-grid input {
   width: 46px;
 }
+/* onion markers: a bracket on the ruler over the frames the onion skin (or Edit Multiple Frames) shows */
+.onion-range {
+  position: absolute;
+  bottom: 0;
+  height: 5px;
+  box-sizing: border-box;
+  border: 2px solid #4f80ff;
+  border-top: 0;
+  background: rgba(79, 128, 255, 0.15);
+  pointer-events: none;
+}

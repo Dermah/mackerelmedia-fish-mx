@@ -8,7 +8,7 @@ import { Icon, type IconName } from './icons'
 import { showContext } from './MenuBar'
 import { Panel } from './Panel'
 import { actions } from './commands'
-import { commit, committed, doc, editMulti, frameFocus, frameSel, mods, onionRange, layers, loc, onion, setLoc, stop, totalFrames } from './state'
+import { multiRange, commit, committed, doc, editMulti, frameFocus, frameSel, mods, onionRange, layers, loc, onion, setLoc, stop, totalFrames } from './state'
 
 const cssPx = (el: Element, name: string) => parseFloat(getComputedStyle(el).getPropertyValue(name))
 const edit = (fn: (d: Doc) => Doc) => commit(fn(committed.value))
@@ -226,6 +226,11 @@ export function Timeline() {
                   <span style={`left:calc(${n - 1} * var(--fw))`}>{n}</span>
                 ))}
                 <i class="playhead" style={`left:calc(${frame} * var(--fw))`} />
+                {(onion.value !== 'off' || editMulti.value) && (() => {
+                  // the onion markers: a bracket over the frames shown
+                  const r = multiRange(), f1 = Math.min(r.f1, Math.max(0, totalFrames.value - 1))
+                  return <i class="onion-range" style={`left:calc(${r.f0} * var(--fw));width:calc(${f1 - r.f0 + 1} * var(--fw))`} />
+                })()}
               </div>
               {shown.map((i) => [ls[i], i] as const).map(([l, i]) => (
                 <div
