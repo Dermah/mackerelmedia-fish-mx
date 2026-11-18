@@ -3,7 +3,7 @@ import { rectCmds } from './geom'
 import { emptyDoc, parseDoc, timelineOf, type Doc, type Layer, type Loc, type Shape } from './model'
 
 const at: Loc = { scene: 0, layer: 0, frame: 0 }
-import { addMotionGuide, parentOf, setLayerKind, setLabel, addFolder, blockEnd, folded, addLayer, reverseFrames, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
+import { transformFrames, addMotionGuide, parentOf, setLayerKind, setLabel, addFolder, blockEnd, folded, addLayer, reverseFrames, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
 
 const art = [{ type: 'shape' as const, id: 's', paths: [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 1, y: 1 }), fill: '#f00' }] }]
 const base: Layer = { ...emptyDoc().scenes[0].timeline.layers[0], keyframes: [{ index: 0, duration: 1, items: art }] }
@@ -165,4 +165,13 @@ test('masks take in the layer below; motion guides take in the layer they guide;
   expect(kinds(d)).toEqual(['guide', '.normal!'])
   d = setLayerKind(d, at, 0, 'normal')
   expect(kinds(d)).toEqual(['normal', 'normal!'])
+})
+
+test('Edit Multiple Frames moves the art on every keyframe showing in the range', () => {
+  const at: Loc = { scene: 0, layer: 0, frame: 0 }
+  const l = insertKeyframe(insertFrame(base, 9), 5, false) // art on keyframes at 0 and 5
+  const d = transformFrames(updateLayer(emptyDoc(), at, 0, () => l), at, [0], 3, 6, [1, 0, 0, 1, 7, 0])
+  const xs = timelineOf(d, at)!.layers[0].keyframes.map((k) => ((k.items[0] as Shape).paths[0].cmds[0] as number[])[1])
+  const was = l.keyframes.map((k) => ((k.items[0] as Shape).paths[0].cmds[0] as number[])[1])
+  expect(xs).toEqual(was.map((x) => x + 7)) // keyframe 0 shows through frame 4, so it's in range too
 })

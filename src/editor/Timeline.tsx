@@ -8,7 +8,7 @@ import { Icon, type IconName } from './icons'
 import { showContext } from './MenuBar'
 import { Panel } from './Panel'
 import { actions } from './commands'
-import { commit, committed, doc, frameFocus, frameSel, mods, onionRange, layers, loc, onion, setLoc, stop, totalFrames } from './state'
+import { commit, committed, doc, editMulti, frameFocus, frameSel, mods, onionRange, layers, loc, onion, setLoc, stop, totalFrames } from './state'
 
 const cssPx = (el: Element, name: string) => parseFloat(getComputedStyle(el).getPropertyValue(name))
 const edit = (fn: (d: Doc) => Doc) => commit(fn(committed.value))
@@ -255,7 +255,7 @@ export function Timeline() {
             <Btn icon="center" label="Center Frame" run={center} />
             <Btn icon="onion" label="Onion Skin" active={onion.value === 'skin'} run={() => (onion.value = onion.value === 'skin' ? 'off' : 'skin')} />
             <Btn icon="onionOutline" label="Onion Skin Outlines" active={onion.value === 'outline'} run={() => (onion.value = onion.value === 'outline' ? 'off' : 'outline')} />
-            <Btn icon="onionEdit" label="Edit Multiple Frames" />
+            <Btn icon="onionEdit" label="Edit Multiple Frames" active={editMulti.value} run={() => (editMulti.value = !editMulti.value)} />
             <Btn icon="onionMarkers" label="Modify Onion Markers" onClick={(e) => showContext(e, ['Onion 2', 'Onion 5', 'Onion All'], {
               'Onion 2': () => (onionRange.value = 2), 'Onion 5': () => (onionRange.value = 5), 'Onion All': () => (onionRange.value = Infinity),
             })} />

@@ -18,7 +18,7 @@ import { askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './D
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool, items, enterEdit, snapOn, textStyle, floatPaths,
-  lasso, goScene, playAllScenes, macTheme,
+  lasso, goScene, playAllScenes, macTheme, multiSel, editMulti, transformMulti,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -28,7 +28,10 @@ const clear = () => {
   edit(deleteSelection(baseItems.value, sel))
   selection.value = new Set()
 }
-const selectAll = () => (selection.value = new Set(baseItems.value.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : i.locked ? [] : [i.id]))))
+const selectAll = () => {
+  selection.value = new Set(baseItems.value.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : i.locked ? [] : [i.id])))
+  multiSel.value = editMulti.value && !parents.value.length
+}
 const deselect = () => (selection.value = new Set())
 
 // The stage clipboard. Copies also go to the system clipboard as a small Fish MX document (the items
@@ -253,7 +256,8 @@ const setText = (patch: Partial<Text>) => () => {
 }
 
 const duplicate = () => selection.value.size && place(picked(), 10, 10)
-const nudge = (dx: number, dy: number) => selection.value.size && edit(transformSelection(baseItems.value, selection.value, translation(dx, dy)))
+const nudge = (dx: number, dy: number) =>
+  multiSel.value ? transformMulti(translation(dx, dy)) : selection.value.size && edit(transformSelection(baseItems.value, selection.value, translation(dx, dy)))
 
 const group = () => {
   const made = groupSelection(baseItems.value, selection.value)

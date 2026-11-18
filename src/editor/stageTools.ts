@@ -12,7 +12,7 @@ import { tweenEnd } from '../core/tween'
 import {
   baseItems, basePaths, brushSize, coarse, eraserSize, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
   lasso, marquee, parents, textEdit, textStyle, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
-  hideEdges, snapOn, floatPaths,
+  hideEdges, snapOn, floatPaths, multiSel, transformMulti,
 } from './state'
 
 /** Pointer position in the coordinates of the container being edited (`pt`) and in screen pixels. */
@@ -458,6 +458,7 @@ function selectCut(cmds: Cmd[], sel: Set<string>) {
 }
 /** Drops a dragged selection: raw drawing merges with what it lands on. */
 function dropMoved(off: Point) {
+  if (multiSel.value) return transformMulti(translation(off.x, off.y)) // Edit Multiple Frames: every keyframe in range
   const sel = selection.value
   const moved = transformSelection(baseItems.value, sel, translation(off.x, off.y))
   editItems(moved, true)

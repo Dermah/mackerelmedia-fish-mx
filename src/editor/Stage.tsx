@@ -5,10 +5,10 @@ import type { Point } from '../core/model'
 import { apply, invert } from '../core/matrix'
 import { timelineOf } from '../core/model'
 import { drawItems, drawTimeline } from '../core/render'
-import { canEdit, frameFocus, viewOutlines, hideEdges, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, onionRange, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { editMulti, multiRange, multiSel, canEdit, frameFocus, viewOutlines, hideEdges, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, onionRange, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { fontCss } from '../core/text'
 import { scaleOf } from '../core/matrix'
-import { drawOverlay, finishText, pickLayer, selectAt, snapped, tools, overlayTick, transformCursor, arrowCursor, lassoHover, type ToolEvent } from './stageTools'
+import { drawOverlay, finishText, pickLayer, selectAt, snapped, tools, overlayTick, transformCursor, arrowCursor, lassoHover, showShapeHints, type ToolEvent } from './stageTools'
 
 // Diagnostic readout for problems that only show on a real device: open the app with ?debug.
 const hud = location.search.includes('debug')
@@ -108,7 +108,17 @@ export function Stage() {
       const moved = off && { ids: selection.value, ...off }
       if (l.groups?.length) drawItems(ctx, d, items.value, { moved, outline: viewOutlines.value })
       else if (timeline) {
-        if (onion.value !== 'off' && !playing.value) {
+        if (editMulti.value && !playing.value && !l.groups?.length) {
+          // Edit Multiple Frames: the other frames in range at full strength, carried along by a Select All drag
+          const r = multiRange()
+          for (let f = r.f0; f <= Math.min(r.f1, totalFrames.value - 1); f++) {
+            if (f === l.frame) continue
+            ctx.save()
+            if (multiSel.value && off) ctx.translate(off.x, off.y)
+            drawTimeline(ctx, d, timeline, f, { editing: true })
+            ctx.restore()
+          }
+        } else if (onion.value !== 'off' && !playing.value) {
           // Onion skin: frames either side of the playhead, fainter with distance, the farthest drawn first.
           const n = Math.min(onionRange.value, totalFrames.value)
           for (let dist = n; dist >= 1; dist--) for (const step of [-dist, dist]) {
@@ -151,7 +161,7 @@ export function Stage() {
     // faster than a phone could flush it, which exhausted memory during drags.
     let queued = 0
     const stop = effect(() => {
-      void [view.value, doc.value, loc.value, selection.value, marquee.value, lasso.value, dragOffset.value, onion.value, onionRange.value, playing.value, tool.value, viewOutlines.value, hideEdges.value, overlayTick.value]
+      void [view.value, doc.value, loc.value, selection.value, marquee.value, lasso.value, dragOffset.value, onion.value, onionRange.value, playing.value, tool.value, viewOutlines.value, hideEdges.value, overlayTick.value, editMulti.value, multiSel.value, showShapeHints.value]
       queued ||= requestAnimationFrame(() => ((queued = 0), draw()))
     })
     return () => (resize.disconnect(), stop(), cancelAnimationFrame(queued))

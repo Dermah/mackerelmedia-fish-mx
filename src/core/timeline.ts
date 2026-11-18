@@ -1,6 +1,7 @@
-import { convertToSymbol, copyItems } from './items'
+import { convertToSymbol, copyItems, transformSelection } from './items'
+import type { Matrix } from './matrix'
 import { defaultTween, itemsAt, type Tween } from './tween'
-import { keyframeAt, newLayer, setTimeline, timelineOf, type Point, type Doc, type Keyframe, type Layer, type Loc, type Timeline } from './model'
+import { keyframeAt, newLayer, setTimeline, timelineOf, type Point, type Doc, type Item, type Keyframe, type Layer, type Loc, type Timeline } from './model'
 
 // A layer's keyframes are contiguous spans starting at frame 0. Every operation here
 // keeps that true by editing durations and then renumbering.
@@ -285,3 +286,12 @@ export const setHints = (doc: Doc, at: Loc, frame: number, hints: Point[]): Doc 
     const k = keyframeAt(l, frame)
     return { ...l, keyframes: l.keyframes.map((x) => (x !== k ? x : hints.length ? { ...x, hints } : (({ hints: _, ...rest }) => rest)(x))) }
   })
+
+/** Edit Multiple Frames: transforms everything on the keyframes showing anywhere in frames f0..f1 of the given layers. */
+export function transformFrames(doc: Doc, at: Loc, layers: number[], f0: number, f1: number, m: Matrix): Doc {
+  const all = (items: Item[]) => new Set(items.flatMap((i) => (i.type === 'shape' ? i.paths.map((p) => p.id) : [i.id])))
+  return setLayers(doc, at, layersOf(doc, at).map((l, i) => (!layers.includes(i) ? l : {
+    ...l,
+    keyframes: l.keyframes.map((k) => (k.index > f1 || k.index + k.duration - 1 < f0 ? k : { ...k, items: transformSelection(k.items, all(k.items), m) })),
+  })))
+}

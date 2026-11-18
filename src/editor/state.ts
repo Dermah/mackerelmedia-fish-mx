@@ -1,6 +1,6 @@
 import { batch, computed, effect, signal } from '@preact/signals'
 import { fillFor, isGradient, type Fill } from '../core/fill'
-import { identity, multiply, scaleOf, transformRect, translation } from '../core/matrix'
+import { identity, multiply, scaleOf, transformRect, translation, type Matrix } from '../core/matrix'
 import { itemBounds } from '../core/items'
 import { union } from '../core/geom'
 import { mergeAdd } from '../core/merge'
@@ -9,7 +9,7 @@ import {
   type Doc, type Group, type Instance, type Item, type Loc, type Path, type Point, type Rect,
   type Text,
 } from '../core/model'
-import { type FrameRange, timelineLength } from '../core/timeline'
+import { type FrameRange, timelineLength, transformFrames } from '../core/timeline'
 
 export const tool = signal('arrow')
 // On-screen modifier keys for touch devices; tools read these alongside real key state.
@@ -370,3 +370,21 @@ effect(() => {
     // not remembered; fine
   }
 })
+
+/**
+ * Edit Multiple Frames: the keyframes inside the onion range show at full strength, and after Select All a
+ * drag or nudge moves the artwork on all of them (on unlocked layers), e.g. to shift a whole animation.
+ */
+export const editMulti = signal(false)
+/** Select All was used with Edit Multiple Frames on, and the selection hasn't changed since. */
+export const multiSel = signal(false)
+effect(() => void (selection.value, (multiSel.value = false)))
+export const multiRange = () => {
+  const n = Math.min(onionRange.value, totalFrames.value), f = loc.value.frame
+  return { f0: Math.max(0, f - n), f1: f + n, layers: layers.value.flatMap((l, i) => (l.visible && !l.locked && l.kind !== 'folder' ? [i] : [])) }
+}
+/** Moves or transforms everything in the Edit Multiple Frames range by `m`. */
+export function transformMulti(m: Matrix) {
+  const r = multiRange()
+  commit(transformFrames(committed.value, loc.value, r.layers, r.f0, r.f1, m))
+}
