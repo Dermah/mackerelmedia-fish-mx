@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals'
 import { Icon, type IconName } from './icons'
 import { fillCss, type Fill } from '../core/fill'
-import { fillColor, setColor, strokeColor } from './state'
+import { activeColor, fillColor, setColor, strokeColor } from './state'
 
 // Web-safe 216 laid out in six 6x6 blocks, plus a column of greys and primaries, as in Flash.
 const hex = (n: number) => (n * 0x33).toString(16).padStart(2, '0')
@@ -28,6 +28,7 @@ export function ColorButton({ which, icon }: { which: Which; icon?: IconName }) 
   const open = (e: MouseEvent) => {
     const r = (e.currentTarget as Element).getBoundingClientRect()
     popup.value = popup.value?.which === which ? null : { which, x: r.left, y: r.bottom }
+    activeColor.value = which // the Mixer and Swatches now edit this one, as in Flash
   }
   return (
     <button class="color-row" title={label} aria-label={label} onPointerDown={(e) => e.stopPropagation()} onClick={open}>
