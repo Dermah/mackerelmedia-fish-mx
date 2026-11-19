@@ -7,8 +7,8 @@ import { textSize } from '../core/text'
 import { dragGradient, fillFor, gradientHandles, isGradient, transformFill, type Fill, type GradHandle, type Gradient } from '../core/fill'
 import { connected, cutOut, eraseArea, mergeAdd, regionAt } from '../core/merge'
 import { path2d } from '../core/render'
-import { setHints } from '../core/timeline'
-import { tweenEnd } from '../core/tween'
+import { parentOf, setHints } from '../core/timeline'
+import { nearestOnGuide, tweenEnd } from '../core/tween'
 import {
   baseItems, basePaths, brushSize, coarse, eraserSize, commit, committed, ctxMatrix, doc, dragOffset, editItems, editPaths, enterEdit, exitEdit, fillColor, items, layers, loc,
   lasso, marquee, parents, textEdit, textStyle, paths, pxScale, revert, selection, setLoc, strokeColor, strokeWidth, tool, view, zoomAt,
@@ -472,6 +472,16 @@ function dropMoved(off: Point) {
   floatPaths(sel) // merges with what it landed on once deselected
 }
 
+// Snap to Objects on a layer inside a motion guide: a dragged instance or group's transformation
+// point clings to the guide's line when it comes within reach, as Flash's did.
+function guideSnap(by: Point): Point {
+  const ls = layers.value, p = parentOf(ls, loc.value.layer), guide = ls[p]?.kind === 'guide' ? keyframeAt(ls[p], loc.value.frame) : null
+  const sel = baseItems.value.filter((i) => selection.value.has(i.id))
+  if (!snapOn.value || !guide || sel.length !== 1 || (sel[0].type !== 'instance' && sel[0].type !== 'group')) return by
+  const it = sel[0], pv = apply(it.matrix, it.pivot ?? { x: 0, y: 0 }), want = { x: pv.x + by.x, y: pv.y + by.y }
+  const on = nearestOnGuide(guide, want)
+  return on && Math.hypot(on.x - want.x, on.y - want.y) < touchReach() * 2 ? { x: on.x - pv.x, y: on.y - pv.y } : by
+}
 const arrow: StageTool = {
   down(e) {
     start = e
@@ -512,7 +522,7 @@ const arrow: StageTool = {
       doc.value = setHints(committed.value, loc.value, hintDrag.frame, hintDrag.hints.map((p, i) => (i === hintDrag!.i ? to : p)))
     }
     if (mode === 'marquee') marquee.value = rectFrom(start.pt, e.pt)
-    else if (mode === 'move' && (dragOffset.value || dragged(e))) dragOffset.value = { x: e.pt.x - start.pt.x, y: e.pt.y - start.pt.y }
+    else if (mode === 'move' && (dragOffset.value || dragged(e))) dragOffset.value = guideSnap({ x: e.pt.x - start.pt.x, y: e.pt.y - start.pt.y })
     else if (mode === 'reshape' && reshape && dragged(e))
       editPaths('at' in reshape
         ? moveVertex(basePaths.value, reshape.at, e.pt.x - start.pt.x, e.pt.y - start.pt.y)

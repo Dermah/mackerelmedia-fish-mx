@@ -6,6 +6,8 @@ import { bottomPanels, sidePanels, type PanelDef } from './panels'
 import { Stage } from './Stage'
 import { HelpDialog, AboutDialog, DocumentDialog, ScaleRotateDialog, TraceDialog, LayerDialog, SymbolDialog } from './Dialog'
 import { TestMovie } from './TestMovie'
+import './editorSound'
+import { EnvelopeDialog } from './SoundDialog'
 import { doc, drawer, editSymbol, exitEdit, goScene, hidePanels, showTools, isPhone, loc, parents, showFrame, showTimeline, view } from './state'
 import { Timeline } from './Timeline'
 import { ToolsPanel } from './ToolsPanel'
@@ -130,6 +132,7 @@ export function App() {
       <TraceDialog />
       <HelpDialog />
       <LayerDialog />
+      <EnvelopeDialog />
       <AboutDialog />
       <TestMovie />
     </div>

@@ -136,6 +136,11 @@ function distAlong(tr: Track, p: Point) {
   }
   return best
 }
+/** The point on the motion guide's line nearest `p` (Snap: dragged instances cling to the guide). */
+export function nearestOnGuide(guide: Keyframe, p: Point): Point | null {
+  const tr = trackOf(guide)
+  return tr && pointAlong(tr, distAlong(tr, p)).p
+}
 /** The point `s` along the track and the line's direction there. */
 function pointAlong(tr: Track, s: number) {
   let i = 0

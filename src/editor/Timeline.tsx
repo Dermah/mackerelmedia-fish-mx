@@ -7,6 +7,30 @@ import { tweenEnd } from '../core/tween'
 import { Icon, type IconName } from './icons'
 import { showContext } from './MenuBar'
 import { Panel } from './Panel'
+import { onDecoded, peaks } from '../player/audio'
+import { drawWave } from './SoundDialog'
+import type { FrameSound } from '../core/model'
+
+/** A keyframe's sound drawn across its frames, as in Flash (a dotted mark until it has decoded). */
+function Wave({ s, frames }: { s: FrameSound; frames: number }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const [, redraw] = useState(0)
+  useEffect(() => onDecoded(() => redraw((n) => n + 1)), [])
+  const src = committed.value.sounds?.[s.id]?.src, fps = committed.value.fps
+  const p = src ? peaks(src) : null
+  useEffect(() => {
+    const c = ref.current
+    if (!c || !p) return
+    const w = c.clientWidth, h = c.clientHeight
+    ;[c.width, c.height] = [w, h]
+    const g = c.getContext('2d')!
+    // one channel (the left, or a mono sound's only one) is enough at this size
+    const len = frames / fps, total = (p[0].length / 100) * Math.max(1, s.loops)
+    drawWave(g, p[0], 100, len, w, h, '#36c')
+    if (total < len) g.clearRect((total / len) * w, 0, w, h) // the sound ends before the frames do
+  })
+  return p ? <canvas class="span-wave" ref={ref} aria-label="Sound" /> : <b class="span-sound" title="Sound" />
+}
 import { actions } from './commands'
 import { multiRange, commit, committed, doc, editMulti, frameFocus, frameSel, mods, onionRange, layers, loc, onion, setLoc, stop, totalFrames } from './state'
 
@@ -125,6 +149,7 @@ export function Timeline() {
   const startFrameDrag = (e: PointerEvent) => {
     const start = cellAt(e), block = frameSel.value
     mouseDown = e.pointerType === 'mouse' // its click must not reselect a single frame
+    frameFocus.value = true // clicking the selected frame still shows its properties
     const done = new AbortController()
     const on = (type: string, fn: (ev: Event) => void) => addEventListener(type, fn, { signal: done.signal })
     const shift = (ev: PointerEvent): Cell => {
@@ -248,7 +273,7 @@ export function Timeline() {
                     <i
                       class={'span' + (hasArt(k.items) ? ' filled' : '') + (k.duration > 1 ? ' long' : '') + (k.tween ? (tweenEnd(l, k) ? ' tween' : ' tween broken') + (k.tween.kind === 'shape' ? ' shape' : '') : '')}
                       style={`left:calc(${k.index} * var(--fw));width:calc(${k.duration} * var(--fw))`}
-                    >{k.script && <b class="span-script" title={k.script}>a</b>}{k.sound && <b class="span-sound" title="Sound" />}{k.label && <b class="span-label" title={k.label}>{k.label}</b>}</i>
+                    >{k.script && <b class="span-script" title={k.script}>a</b>}{k.sound && <Wave s={k.sound} frames={k.duration} />}{k.label && <b class="span-label" title={k.label}>{k.label}</b>}</i>
                   ))}
                   {i >= r.l0 && i <= r.l1 && (
                     <i class="cell-sel" style={`left:calc(${r.f0} * var(--fw));width:calc(${r.f1 - r.f0 + 1} * var(--fw))`} onPointerDown={startFrameDrag} />

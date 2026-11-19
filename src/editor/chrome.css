@@ -1302,6 +1302,13 @@ input.tl-name {
   background: repeating-linear-gradient(90deg, #36c 0 1px, transparent 1px 3px);
   pointer-events: none;
 }
+.span-wave {
+  position: absolute;
+  inset: 1px 1px 1px 1px;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  pointer-events: none;
+}
 /* Advanced colour effect: four channels, each a percent and an offset */
 .ct-grid {
   grid-column: 1 / -1;
@@ -1342,4 +1349,34 @@ input.tl-name {
 .help-body p {
   margin: 0 0 5px;
   line-height: 1.4;
+}
+
+/* Edit Envelope */
+.envelope {
+  max-width: calc(100vw - 8px);
+}
+.envelope-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+}
+.envelope canvas {
+  width: 460px;
+  max-width: 100%;
+  border: 1px solid var(--shadow);
+  touch-action: none;
+}
+.envelope-time {
+  display: flex;
+  justify-content: space-between;
+  width: 460px;
+  max-width: 100%;
+  font-size: 10px;
+}
+.envelope .dialog-buttons .btn:not(:nth-last-child(-n + 2)) {
+  min-width: 28px; /* play, stop and zoom */
+}
+.envelope .dialog-buttons .spacer {
+  flex: 1;
 }

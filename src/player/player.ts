@@ -1,4 +1,5 @@
-import type { Doc, FrameSound, Instance, Sym, Timeline } from '../core/model'
+import type { Doc, Instance, Sym, Timeline } from '../core/model'
+import { bufferOf, soundPlayer } from './audio'
 import { drawTimeline, hitFrame, hitTimeline } from '../core/render'
 import { timelineLength } from '../core/timeline'
 import { parseScript, runCalls, safeURL, type Arg, type Playhead, type Script } from '../core/script'
@@ -47,25 +48,12 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false): (
     for (const h of s.handlers) if (h.events.includes(event)) runCalls(h.calls, own, main, openURL, stopAll)
   }
 
-  // Sounds playing, by sound id. Event sounds overlap; Start (and Stream, here) won't start a sound already playing.
-  const playingSounds = new Map<string, Set<HTMLAudioElement>>()
-  const stopSound = (id: string) => {
-    for (const a of playingSounds.get(id) ?? []) a.pause()
-    playingSounds.delete(id)
-  }
-  const stopAll = () => [...playingSounds.keys()].forEach(stopSound)
-  const sound = (s: FrameSound) => {
-    const src = doc.sounds?.[s.id]?.src
-    if (!src || muted) return
-    if (s.sync === 'stop') return stopSound(s.id)
-    const set = playingSounds.get(s.id) ?? new Set()
-    if (s.sync !== 'event' && set.size) return
-    playingSounds.set(s.id, set)
-    const a = new Audio(src)
-    let left = Math.max(1, s.loops) // Loop: how many times it plays
-    a.onended = () => (--left > 0 ? a.play().catch(() => {}) : set.delete(a))
-    set.add(a)
-    a.play().catch(() => set.delete(a)) // the browser may block sound until the page is clicked
+  const sounds = soundPlayer((id) => doc.sounds?.[id]?.src, () => muted)
+  if (!muted) for (const s of Object.values(doc.sounds ?? {})) bufferOf(s.src) // decode ahead
+  const sound = sounds.sound, stopAll = sounds.stopAll
+  const syncStreams = () => {
+    const s = sceneOf(main.scenes, main.frame)
+    sounds.sync(s.timeline.layers, main.frame - s.start, main.playing, doc.fps)
   }
 
   const makeHead = (scenes: { name: string; timeline: Timeline }[]): Head => {
@@ -210,12 +198,14 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false): (
     last = now - ((now - last) % step)
     advance(main)
     for (const c of heads.values()) advance(c)
+    syncStreams()
     draw()
   }
   main.enter()
+  syncStreams()
   draw()
   raf = requestAnimationFrame(loop)
   const resize = new ResizeObserver(() => draw())
   resize.observe(canvas.parentElement!)
-  return () => (cancelAnimationFrame(raf), resize.disconnect(), stopAll(), (canvas.onpointermove = canvas.onpointerdown = canvas.onpointerup = canvas.onpointerleave = null))
+  return () => (cancelAnimationFrame(raf), resize.disconnect(), sounds.close(), (canvas.onpointermove = canvas.onpointerdown = canvas.onpointerup = canvas.onpointerleave = null))
 }

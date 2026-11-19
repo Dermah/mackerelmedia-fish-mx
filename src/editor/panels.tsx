@@ -11,6 +11,7 @@ import { overlayTick } from './stageTools'
 import { duplicateScene, moveScene, renameScene } from '../core/scenes'
 import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
+import { askEnvelope, effects } from './SoundDialog'
 import { Icon } from './icons'
 import { effectTransform, type ColorEffect, type ColorTransform } from '../core/color'
 import { fillCss, isGradient } from '../core/fill'
@@ -133,6 +134,13 @@ function SoundFields() {
             </select>{' '}
             Loop: <input class="field" type="number" aria-label="Loop" min="0" max="999" size={3} value={snd.loops}
               onChange={(e) => patch({ loops: Math.max(0, Math.min(999, Math.round(+e.currentTarget.value) || 0)) })} /> times
+          </span>
+          <label>Effect:</label>
+          <span>
+            <select class="field" aria-label="Effect" value={snd.effect ?? ''} onChange={(e) => patch({ effect: (e.currentTarget.value || undefined) as FrameSound['effect'] })}>
+              {effects.map(([v, name]) => <option value={v} disabled={v === 'custom' && !snd.envelope}>{name}</option>)}
+            </select>{' '}
+            <button class="btn" onClick={() => askEnvelope({ ...loc.value, frame: k!.index })}>Edit...</button>
           </span>
         </>
       )}

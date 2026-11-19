@@ -46,8 +46,15 @@ export type SymbolKind = 'graphic' | 'movieclip' | 'button'
 export type Sym = { id: string; name: string; kind: SymbolKind; timeline: Timeline }
 
 export type Keyframe = { index: number; duration: number; items: Item[]; tween?: Tween; /** frame label */ label?: string; /** shape hints a, b, c... (on both ends of a shape tween) */ hints?: Point[]; /** frame actions (ActionScript subset, see script.ts) */ script?: string; sound?: FrameSound }
-/** A sound started (or stopped) when its keyframe is reached. Stream plays like Start here. */
-export type FrameSound = { id: string; sync: 'event' | 'start' | 'stop' | 'stream'; loops: number }
+/**
+ * A sound started (or stopped) when its keyframe is reached. Stream keeps pace with the playhead: it plays
+ * only while its frames do, from the point the playhead is at. `effect` shapes the volume of each channel
+ * over time (Flash's Effect menu); 'custom' uses `envelope`, made in the Edit Envelope dialog.
+ */
+export type FrameSound = { id: string; sync: 'event' | 'start' | 'stop' | 'stream'; loops: number; effect?: SoundEffect; envelope?: EnvelopePoint[] }
+export type SoundEffect = 'left' | 'right' | 'fadeLR' | 'fadeRL' | 'fadeIn' | 'fadeOut' | 'custom'
+/** A volume point: at `t` seconds into the sound (loops included), left and right volume 0 to 1. */
+export type EnvelopePoint = { t: number; l: number; r: number }
 /** An imported sound in the Library, kept as a data URL. */
 export type Sound = { id: string; name: string; src: string }
 export type Layer = {
@@ -239,6 +246,8 @@ export function parseDoc(text: string): Doc {
         if (k.script !== undefined && typeof k.script !== 'string') bad('bad frame actions')
         // a sound missing from the document (say, in a pasted symbol) just doesn't play
         if (k.sound !== undefined && (typeof k.sound?.id !== 'string' || !['event', 'start', 'stop', 'stream'].includes(k.sound.sync) || !(Number.isInteger(k.sound.loops) && k.sound.loops >= 0 && k.sound.loops <= 999))) bad('bad frame sound')
+        if (k.sound?.effect !== undefined && !['left', 'right', 'fadeLR', 'fadeRL', 'fadeIn', 'fadeOut', 'custom'].includes(k.sound.effect)) bad('bad sound effect')
+        if (k.sound?.envelope !== undefined && !(Array.isArray(k.sound.envelope) && k.sound.envelope.length <= 8 && k.sound.envelope.every((p: any) => num(p?.t) && p.t >= 0 && [p.l, p.r].every((v) => num(v) && v >= 0 && v <= 1)))) bad('bad sound envelope')
         if (k.hints !== undefined && !(Array.isArray(k.hints) && k.hints.length <= 26 && k.hints.every((p: any) => num(p?.x) && num(p?.y)))) bad('bad shape hints')
         const t = k.tween
         if (t !== undefined && (!['motion', 'shape'].includes(t?.kind) || (t.blend !== undefined && !['distributive', 'angular'].includes(t.blend)) || !num(t.ease) || !num(t.times) || !['auto', 'none', 'cw', 'ccw'].includes(t.rotate) || typeof t.scale !== 'boolean')) bad('bad tween')
