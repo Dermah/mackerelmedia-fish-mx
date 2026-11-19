@@ -1,13 +1,14 @@
 import { signal } from '@preact/signals'
 import { actions, checks, dynamicSubs, menuRuns } from './commands'
-import { menus, submenus } from './menus'
+import { macMenus, macMoved, menus, submenus } from './menus'
+import { Icon } from './icons'
 import { macTheme } from './state'
 
 // Mac menus show modifier symbols (Cmd does whatever Ctrl does)
 const keyLabel = (k?: string) => (k && macTheme.value ? k.replace(/Ctrl\+/g, '⌘').replace(/Alt\+/g, '⌥').replace(/Shift\+/g, '⇧') : k)
 
 const open = signal<number | null>(null)
-export type Runs = Record<string, () => void>
+export type Runs = Record<string, (() => void) | null> // null: greyed here even if another menu runs that label
 const context = signal<{ x: number; y: number; items: string[]; runs?: Runs } | null>(null)
 const closeAll = () => ((open.value = null), (context.value = null))
 addEventListener('pointerdown', closeAll)
@@ -19,14 +20,14 @@ export function showContext(e: MouseEvent, items: string[], runs?: Runs) {
   context.value = { x: e.clientX, y: e.clientY, items, runs }
 }
 
-function MenuItems({ items, runs, menu }: { items: readonly string[]; runs?: Runs; menu?: string }) {
+function MenuItems({ items, runs, menu, ticked }: { items: readonly string[]; runs?: Runs; menu?: string; ticked?: string }) {
   return (
     <>
       {items.map((item) => {
         if (item === '-') return <div class="menu-sep" />
         const sub = item.endsWith('>')
         const [label, key] = (sub ? item.slice(0, -1) : item).split('\t')
-        const run = !sub && (runs?.[label] ?? actions[label])
+        const run = !sub && (runs && label in runs ? runs[label] : actions[label])
         const dyn = sub ? dynamicSubs[label]?.() : undefined
         const kids = dyn?.items ?? (sub && (submenus[`${menu}/${label}`] ?? submenus[label]))
         if (kids)
@@ -35,13 +36,13 @@ function MenuItems({ items, runs, menu }: { items: readonly string[]; runs?: Run
               <span>{label}</span>
               <span>▸</span>
               <div class="menu sub" role="menu">
-                <MenuItems items={kids} runs={dyn?.runs} menu={menu} />
+                <MenuItems items={kids} runs={dyn?.runs} menu={menu} ticked={dyn?.ticked} />
               </div>
             </div>
           )
         return run ? (
           <div class="menu-item" role="menuitem" onClick={() => (run(), closeAll())}>
-            <span>{checks[label]?.() && <b class="menu-check">✓</b>}{label}</span>
+            <span>{(label === ticked || checks[label]?.()) && <b class="menu-check">✓</b>}{label}</span>
             <span>{keyLabel(key)}</span>
           </div>
         ) : (
@@ -62,16 +63,22 @@ const keepOnScreen = (el: HTMLElement | null) => {
   if (over > 0) el.style.left = `${-Math.min(over, el.parentElement!.getBoundingClientRect().left)}px`
 }
 
+// a Mac's menus: the moved items leave, along with any separator left doubled or at an end
+const tidy = (items: readonly string[]) =>
+  items.filter((s) => !macMoved.has(s.split('\t')[0])).filter((s, i, a) => s !== '-' || (i > 0 && i < a.length - 1 && a[i - 1] !== '-'))
+const macBar = [...macMenus, ...menus.map(([t, items]) => [t, tidy(items)] as const)]
+
 export function MenuBar() {
+  const bar = macTheme.value ? macBar : menus
   return (
     <nav class="menubar" onPointerDown={(e) => e.stopPropagation()}>
-      {menus.map(([title, items], i) => (
+      {bar.map(([title, items], i) => (
         <div
           class={'menu-title' + (open.value === i ? ' open' : '')}
           onPointerDown={() => ((context.value = null), (open.value = open.value === i ? null : i))}
           onPointerEnter={() => open.value !== null && (open.value = i)}
         >
-          {title}
+          {title || <span class="apple-menu" aria-label="Apple"><Icon name="apple" /></span>}
           {open.value === i && (
             <div class="menu" role="menu" ref={keepOnScreen} onPointerDown={(e) => e.stopPropagation()}>
               <MenuItems items={items} runs={menuRuns[title]} menu={title} />

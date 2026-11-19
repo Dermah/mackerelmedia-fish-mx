@@ -99,8 +99,8 @@ export function Timeline() {
     const y0 = e.clientY
     const far = (ev: PointerEvent) => Math.abs(ev.clientY - y0) > 5
     const target = (ev: PointerEvent) => {
-      const el = rows.current!
-      return rowOf(ev.clientY - el.getBoundingClientRect().top + el.scrollTop, el)
+      const el = rows.current!, y = ev.clientY - el.getBoundingClientRect().top + el.scrollTop
+      return y >= shown.length * cssPx(el, '--row') ? ls.length : rowOf(y, el) // below the last row: out of any folder, to the bottom
     }
     const move = (ev: PointerEvent) => far(ev) && setDrop(target(ev))
     const end = (ev: PointerEvent) => {
@@ -156,9 +156,11 @@ export function Timeline() {
     if (name.trim() && name !== ls[i].name) patchLayer(i, { name: name.trim() })
   }
 
+  const button = !!loc.value.symbol && committed.value.library[loc.value.symbol]?.kind === 'button'
   return (
     <Panel id="timeline" title="Timeline" class="timeline">
-      <div class="tl">
+      {/* a button's timeline: wide frames named Up, Over, Down, Hit, as in Flash */}
+      <div class="tl" style={button ? '--fw:34px' : undefined}>
         <div class="tl-layers">
           <div class="tl-head">
             <button class="tl-col" title="Show/Hide All Layers" aria-label="Show/Hide All Layers" onClick={() => toggleAll('visible')}><Icon name="eye" /></button>
@@ -205,6 +207,7 @@ export function Timeline() {
                 </button>
               </div>
             ))}
+            {drop === ls.length && <div class="tl-drop-end" />}
           </div>
           <div class="tl-foot">
             <Btn icon="newLayer" label="Insert Layer" run={actions['Insert Layer']} />
@@ -222,9 +225,11 @@ export function Timeline() {
                 onPointerDown={(e) => (e.currentTarget.setPointerCapture(e.pointerId), scrub(e))}
                 onPointerMove={(e) => e.buttons && scrub(e)}
               >
-                {[1, ...Array.from({ length: Math.floor(cells / 5) }, (_, i) => (i + 1) * 5)].map((n) => (
-                  <span style={`left:calc(${n - 1} * var(--fw))`}>{n}</span>
-                ))}
+                {button
+                  ? ['Up', 'Over', 'Down', 'Hit'].map((n, i) => <span style={`left:calc(${i} * var(--fw))`}>{n}</span>)
+                  : [1, ...Array.from({ length: Math.floor(cells / 5) }, (_, i) => (i + 1) * 5)].map((n) => (
+                      <span style={`left:calc(${n - 1} * var(--fw))`}>{n}</span>
+                    ))}
                 <i class="playhead" style={`left:calc(${frame} * var(--fw))`} />
                 {(onion.value !== 'off' || editMulti.value) && (() => {
                   // the onion markers: a bracket over the frames shown

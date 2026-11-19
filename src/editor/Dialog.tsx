@@ -1,7 +1,8 @@
 import { signal } from '@preact/signals'
 import type { SymbolKind } from '../core/model'
 import { commit, committed, loc, showFrame } from './state'
-import { updateLayer } from '../core/timeline'
+import { isFolder, setLayerKind, updateLayer } from '../core/timeline'
+import { hasArt } from '../core/items'
 import { logo } from './logo'
 import { timelineOf } from '../core/model'
 
@@ -166,10 +167,16 @@ export function LayerDialog() {
     const data = new FormData(e.currentTarget as HTMLFormElement)
     const name = String(data.get('name')).trim() || l.name
     close()
-    commit(updateLayer(committed.value, loc.value, i, (x) => ({
+    const kind = String(data.get('kind') ?? l.kind)
+    let d = updateLayer(committed.value, loc.value, i, (x) => ({
       ...x, name, visible: data.has('visible'), locked: data.has('locked'), outline: data.has('outline'), color: String(data.get('color')),
-    })))
+    }))
+    if (kind === 'folder' && l.kind !== 'folder') d = updateLayer(d, loc.value, i, (x) => ({ ...x, kind: 'folder', keyframes: [], open: true }))
+    else if (kind !== l.kind && kind !== 'folder') d = setLayerKind(d, loc.value, i, kind as 'normal' | 'guide' | 'mask')
+    commit(d)
   }
+  // only an empty normal layer can become a folder (a folder has no frames of its own); a folder stays one
+  const canFolder = l.kind === 'normal' && !l.keyframes.some((k) => hasArt(k.items) || k.script || k.sound)
   return (
     <div class="modal" role="dialog" aria-modal="true" aria-label="Layer Properties" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && close())}>
       <form class="dialog" onSubmit={submit}>
@@ -189,6 +196,12 @@ export function LayerDialog() {
           <span>
             <input id="layer-color" name="color" type="color" value={l.color ?? '#4f80ff'} />{' '}
             <label><input type="checkbox" name="outline" checked={l.outline} /> View layer as outlines</label>
+          </span>
+          <span>Type:</span>
+          <span class="layer-kinds">
+            {(['normal', 'guide', 'mask', 'folder'] as const).map((k) => (
+              <label><input type="radio" name="kind" value={k} checked={l.kind === k} disabled={isFolder(l) ? k !== 'folder' : k === 'folder' && !canFolder} /> {k[0].toUpperCase() + k.slice(1)}</label>
+            ))}
           </span>
           <div class="dialog-buttons">
             <button class="btn" type="submit">OK</button>

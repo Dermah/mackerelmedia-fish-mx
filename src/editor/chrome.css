@@ -480,6 +480,10 @@ select.field {
 .tl-layer.drop {
   box-shadow: inset 0 2px #f00;
 }
+.tl-drop-end {
+  height: 2px;
+  background: #f00;
+}
 .tl-name {
   flex: 1;
   min-width: 0;

@@ -15,7 +15,7 @@ import { Icon } from './icons'
 import { effectTransform, type ColorEffect, type ColorTransform } from '../core/color'
 import { fillCss, isGradient } from '../core/fill'
 import { signal } from '@preact/signals'
-import type { FrameSound, Instance, Item, Text } from '../core/model'
+import type { FrameSound, Instance, Item, Text, TextAlign } from '../core/model'
 import { fonts } from '../core/text'
 import { setLabel, setScript, setSound, setTween } from '../core/timeline'
 import { parseScript } from '../core/script'
@@ -166,6 +166,13 @@ function TextProps({ item }: { item?: Text }) {
           <button class={'btn' + (s.bold ? ' pressed' : '')} aria-pressed={!!s.bold} onClick={() => set({ bold: !s.bold })}><b>B</b></button>{' '}
           <button class={'btn' + (s.italic ? ' pressed' : '')} aria-pressed={!!s.italic} onClick={() => set({ italic: !s.italic })}><i>I</i></button>
         </span>
+        <label>Align:</label>
+        <select class="field" aria-label="Align" value={s.align ?? 'left'} onChange={(e) => set({ align: e.currentTarget.value as TextAlign })}>
+          <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option><option value="justify">Justify</option>
+        </select>
+        <label title="Character spacing">A/V:</label>
+        <input class="field" type="number" aria-label="Tracking" min="-20" max="60" value={s.tracking ?? 0}
+          onChange={(e) => { const v = Math.round(+e.currentTarget.value); Number.isFinite(v) ? set({ tracking: Math.max(-20, Math.min(60, v)) || undefined }) : (e.currentTarget.value = String(s.tracking ?? 0)) }} />
       </div>
     </div>
   )

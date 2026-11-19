@@ -15,7 +15,7 @@ import { finishPen, penBusy, showShapeHints } from './stageTools'
 import { muted, publish, publishPreview, testing } from './TestMovie'
 import { identity, apply, multiply, rotateAbout, scaleAbout, translation, type Matrix } from '../core/matrix'
 import { keyframeAt, emptyDoc, getItems, getPaths, type Path, type Text, type Doc, type Cmd, type Point, newId, newLayer, parseDoc, setItems, setPaths, type Item, type Layer, type Rect, type Sym } from '../core/model'
-import { addMotionGuide, parentOf, setLayerKind, setHints, addFolder, setLayers, addLayer, reverseFrames, layerLength, timelineLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
+import { addMotionGuide, parentOf, setLayerKind, setHints, addFolder, setLayers, addLayer, reverseFrames, syncSymbols, layerLength, timelineLength, clearFrames, clearKeyframe, copyFrames, createMotionTween, pasteFrames, deleteLayer, insertFrame, insertKeyframe, removeFrame, updateLayer } from '../core/timeline'
 import { showHelp, askTrace, askDocument, askLayer, askScaleRotate, askSymbol, showAbout } from './Dialog'
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
@@ -184,18 +184,19 @@ const gotoScene = (which: string) => () => {
   goScene({ 'First Scene': 0, 'Previous Scene': i - 1, 'Next Scene': i + 1, 'Last Scene': n - 1 }[which]!)
 }
 /** Submenus built when opened: View > Goto lists the scenes. */
-export const dynamicSubs: Record<string, () => { items: string[]; runs: Runs }> = {
+export const dynamicSubs: Record<string, () => { items: string[]; runs: Runs; ticked?: string }> = {
   Goto: () => {
     const moves = ['First Scene\tHome', 'Previous Scene\tPgUp', 'Next Scene\tPgDn', 'Last Scene\tEnd']
     const names = committed.value.scenes.map((s, i) => `${i + 1}. ${s.name}`)
     return {
       items: [...moves, '-', ...names],
       runs: Object.fromEntries([...moves.map((m) => [m.split('\t')[0], gotoScene(m.split('\t')[0])]), ...names.map((n, i) => [n, () => goScene(i)])]),
+      ticked: names[loc.value.scene],
     }
   },
 }
 /** Items whose label another menu also uses: Insert > Scene adds one, Window > Scene opens the panel. */
-export const menuRuns: Record<string, Runs> = { Insert: { Scene: insertScene } }
+export const menuRuns: Record<string, Runs> = { Insert: { Scene: insertScene }, 'Fish MX': { 'Show All': null } }
 
 // Modify > Transform and Arrange
 const turn = (m: (c: Point) => Matrix) => () => {
@@ -291,7 +292,7 @@ function breakText(texts: Text[]) {
     return letters(i).map(({ ch, x, y }) => {
       const id = newId()
       out.add(id)
-      return { ...i, id, text: ch, align: undefined, pivot: undefined, matrix: multiply(i.matrix, translation(x, y)) }
+      return { ...i, id, text: ch, align: undefined, width: undefined, pivot: undefined, matrix: multiply(i.matrix, translation(x, y)) }
     })
   })
   if (!many.length) {
@@ -585,6 +586,7 @@ export const actions: Record<string, () => void> = {
   'Document...': askDocument,
   'Layer...': () => askLayer(),
   Reverse: () => (stop(), commit(reverseFrames(committed.value, loc.value, frameRange()))),
+  'Synchronize Symbols': () => (stop(), commit(syncSymbols(committed.value, loc.value, frameRange()))),
   'Convert to Keyframes': keyframe,
   'Convert to Blank Keyframes': blankKeyframe,
   Close: newDoc,

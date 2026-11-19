@@ -178,6 +178,11 @@ export function addMotionGuide(doc: Doc, at: Loc, index: number): Doc {
 export function moveLayer(doc: Doc, at: Loc, from: number, to: number): Doc {
   const layers = layersOf(doc, at), end = blockEnd(layers, from)
   if (to >= from && to < end) return doc
+  if (to >= layers.length) {
+    // below the last row: to the bottom, outside every folder
+    const block = layers.slice(from, end), shift = -depthOf(block[0])
+    return setLayers(doc, at, [...layers.slice(0, from), ...layers.slice(end), ...block.map((l) => ({ ...l, depth: depthOf(l) + shift }))])
+  }
   const target = layers[to], block = layers.slice(from, end)
   const rest = [...layers.slice(0, from), ...layers.slice(end)], ti = rest.indexOf(target)
   const into = holdsLayers(target)
@@ -308,4 +313,34 @@ export function transformFrames(doc: Doc, at: Loc, layers: number[], f0: number,
     ...l,
     keyframes: l.keyframes.map((k) => (k.index > f1 || k.index + k.duration - 1 < f0 ? k : { ...k, items: transformSelection(k.items, all(k.items), m) })),
   })))
+}
+
+/**
+ * Modify > Frames > Synchronize Symbols: a graphic symbol carried across keyframes in the range carries
+ * on from the frame it had reached instead of restarting at each keyframe, so its own animation plays
+ * through unbroken. Instances pair up by symbol, in stacking order. A one-frame range means the whole layer.
+ */
+export function syncSymbols(doc: Doc, at: Loc, r: FrameRange): Doc {
+  for (let li = r.l0; li <= r.l1; li++) {
+    doc = updateLayer(doc, at, li, (l) => {
+      const whole = r.f0 === r.f1
+      const ks = [...l.keyframes]
+      for (let j = 1; j < ks.length; j++) {
+        const prev = ks[j - 1], k = ks[j]
+        if (!whole && (k.index < r.f0 || k.index > r.f1)) continue
+        const used = new Set<Item>()
+        ks[j] = { ...k, items: k.items.map((i) => {
+          const sym = i.type === 'instance' && doc.library[i.symbolId]
+          if (!sym || sym.kind !== 'graphic') return i
+          const from = prev.items.find((p) => p.type === 'instance' && p.symbolId === i.symbolId && !used.has(p))
+          if (!from || from.type !== 'instance') return i
+          used.add(from)
+          const firstFrame = ((from.firstFrame ?? 0) + k.index - prev.index) % Math.max(1, timelineLength(sym.timeline))
+          return { ...i, firstFrame }
+        }) }
+      }
+      return { ...l, keyframes: ks }
+    })
+  }
+  return doc
 }

@@ -3,7 +3,7 @@ import { rectCmds } from './geom'
 import { emptyDoc, parseDoc, timelineOf, type Doc, type Layer, type Loc, type Shape } from './model'
 
 const at: Loc = { scene: 0, layer: 0, frame: 0 }
-import { transformFrames, addMotionGuide, parentOf, setLayerKind, setLabel, addFolder, blockEnd, folded, addLayer, reverseFrames, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
+import { syncSymbols, transformFrames, addMotionGuide, parentOf, setLayerKind, setLabel, addFolder, blockEnd, folded, addLayer, reverseFrames, clearFrames, clearKeyframe, copyFrames, deleteLayer, moveFrames, pasteFrames, insertFrame, insertKeyframe, layerLength, moveFrame, moveLayer, removeFrame, timelineLength, updateLayer } from './timeline'
 
 const art = [{ type: 'shape' as const, id: 's', paths: [{ id: 'p', cmds: rectCmds({ x: 0, y: 0 }, { x: 1, y: 1 }), fill: '#f00' }] }]
 const base: Layer = { ...emptyDoc().scenes[0].timeline.layers[0], keyframes: [{ index: 0, duration: 1, items: art }] }
@@ -135,6 +135,7 @@ test('layer folders: add, move in and out, collapse, delete with contents', () =
   expect(names(d)).toEqual(['Layer 3', 'Folder 1', '.Layer 1', '.Layer 4', '.Layer 2'])
   d = moveLayer(d, at, 4, 0) // Layer 2 out of the folder, above Layer 3
   expect(names(d)).toEqual(['Layer 2', 'Layer 3', 'Folder 1', '.Layer 1', '.Layer 4'])
+  expect(names(moveLayer(d, at, 4, 5))).toEqual(['Layer 2', 'Layer 3', 'Folder 1', '.Layer 1', 'Layer 4']) // below the last row: out of the folder
   d = updateLayer(d, at, 2, (l) => ({ ...l, open: false }))
   expect(timelineOf(d, at)!.layers.map((_, i, ls) => folded(ls, i))).toEqual([false, false, false, true, true])
   d = updateLayer(d, at, 2, (l) => ({ ...l, keyframes: [{ index: 0, duration: 3, items: [] }] }))
@@ -174,4 +175,15 @@ test('Edit Multiple Frames moves the art on every keyframe showing in the range'
   const xs = timelineOf(d, at)!.layers[0].keyframes.map((k) => ((k.items[0] as Shape).paths[0].cmds[0] as number[])[1])
   const was = l.keyframes.map((k) => ((k.items[0] as Shape).paths[0].cmds[0] as number[])[1])
   expect(xs).toEqual(was.map((x) => x + 7)) // keyframe 0 shows through frame 4, so it's in range too
+})
+
+test('Synchronize Symbols: a graphic carries on across keyframes', () => {
+  const at: Loc = { scene: 0, layer: 0, frame: 0 }
+  const sym = { id: 's', name: 'Spin', kind: 'graphic' as const, timeline: { layers: [{ ...emptyDoc().scenes[0].timeline.layers[0], keyframes: [{ index: 0, duration: 8, items: [] }] }] } }
+  const inst = (id: string) => ({ type: 'instance' as const, id, symbolId: 's', matrix: [1, 0, 0, 1, 0, 0] as [number, number, number, number, number, number] })
+  let d: Doc = { ...emptyDoc(), library: { s: sym } }
+  d = updateLayer(d, at, 0, (l) => ({ ...l, keyframes: [{ index: 0, duration: 5, items: [inst('a')] }, { index: 5, duration: 5, items: [inst('b')] }, { index: 10, duration: 5, items: [inst('c')] }] }))
+  d = syncSymbols(d, at, { l0: 0, l1: 0, f0: 0, f1: 0 })
+  const ff = timelineOf(d, at)!.layers[0].keyframes.map((k) => (k.items[0] as { firstFrame?: number }).firstFrame ?? 0)
+  expect(ff).toEqual([0, 5, 2]) // 0+5, then 5+5 wraps at 8
 })

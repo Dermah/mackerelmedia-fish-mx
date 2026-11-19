@@ -5,6 +5,43 @@ export const textSizes = [8, 9, 10, 12, 14, 18, 24, 36, 48, 72, 96]
 // a trailing ">" marks a submenu. Everything is disabled until a feature wires it up.
 const m = (title: string, items: string) => [title, items.trim().split('\n').map((s) => s.trim())] as const
 
+/** Mac OS X theme: the Apple menu and the application menu, which also take About, Preferences and Quit. */
+export const macMenus = [
+  m('', `
+    About This Mac
+    -
+    Software Update...
+    Mac OS X Software...
+    -
+    System Preferences...
+    Dock>
+    -
+    Recent Items>
+    -
+    Force Quit...
+    -
+    Sleep
+    Restart...
+    Shut Down...
+    -
+    Log Out...`),
+  m('Fish MX', `
+    About Mackerelmedia Fish MX
+    -
+    Preferences...
+    Keyboard Shortcuts...
+    -
+    Services>
+    -
+    Hide Fish MX
+    Hide Others
+    Show All
+    -
+    Quit Fish MX\tCtrl+Q`),
+]
+/** What moves into the application menu on a Mac, so it leaves File, Edit and Help. */
+export const macMoved = new Set(['Exit', 'Preferences...', 'Keyboard Shortcuts...', 'About Mackerelmedia Fish MX'])
+
 export const menus = [
   m('File', `
     New\tCtrl+N

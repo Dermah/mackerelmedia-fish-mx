@@ -369,13 +369,19 @@ const subselect: StageTool = {
 
 // Text: click to start a text block, or click existing text to edit it. Typing happens in a
 // box over the stage (see Stage); finishing it stores the text.
-const editText = (t: Text) => (selection.value = new Set(), (textEdit.value = { id: t.id, pt: { x: t.matrix[4], y: t.matrix[5] }, text: t.text }))
+const editText = (t: Text) => (selection.value = new Set(), (textEdit.value = { id: t.id, pt: { x: t.matrix[4], y: t.matrix[5] }, text: t.text, width: t.width }))
+// click: a block that grows as you type; drag: a fixed-width block that wraps (as in Flash)
 const textTool: StageTool = {
   down(e) {
     if (textEdit.value) return finishText()
     const h = hit(e.pt)
     if (h && 'type' in h && h.type === 'text') return editText(h)
+    start = e
     textEdit.value = { id: null, pt: e.pt, text: '' }
+  },
+  move(e) {
+    const t = textEdit.value
+    if (t && !t.id && dragged(e)) textEdit.value = { ...t, pt: { x: Math.min(start.pt.x, e.pt.x), y: start.pt.y }, width: Math.max(10, Math.abs(e.pt.x - start.pt.x)) }
   },
 }
 /** Stores the text being typed: a new item, an edit, or (if emptied) a deletion. */
@@ -391,7 +397,7 @@ export function finishText() {
   }
   if (!t.text.trim()) return
   const id = newId()
-  editItems([...list, { type: 'text', id, matrix: translation(t.pt.x, t.pt.y), text: t.text, ...textStyle.value }], true)
+  editItems([...list, { type: 'text', id, matrix: translation(t.pt.x, t.pt.y), text: t.text, ...textStyle.value, width: t.width }], true)
   selection.value = new Set([id])
 }
 effect(() => {

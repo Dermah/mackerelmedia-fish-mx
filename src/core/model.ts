@@ -33,6 +33,8 @@ export type Text = {
   align?: TextAlign
   /** Extra space between letters, in pixels (Text > Tracking). */
   tracking?: number
+  /** A fixed-width block (made by dragging with the Text tool): lines wrap at this width. */
+  width?: number
 }
 /** A placed imported image, top-left at the matrix origin, drawn at the bitmap's pixel size. */
 export type BitmapItem = { type: 'bitmap'; id: string; bitmapId: string; matrix: Matrix; pivot?: Point; locked?: boolean }

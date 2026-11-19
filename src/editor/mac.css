@@ -69,6 +69,17 @@ html.mac {
   border-bottom: 1px solid #9a9a9a;
   box-shadow: none;
 }
+.mac .menu-title:nth-child(2) {
+  font-weight: bold; /* the application menu */
+}
+.apple-menu .icon {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.mac .menu-title.open .apple-menu .icon {
+  filter: invert(1);
+}
 .mac .menu-title.open,
 .mac .menu-item:not(.disabled):hover {
   background: var(--blue);
