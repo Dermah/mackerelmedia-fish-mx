@@ -3,6 +3,7 @@
 import { signal } from '@preact/signals'
 import { useState } from 'preact/hooks'
 import { commit, committed } from './state'
+import { compressionOf } from './exporting'
 
 const open = signal<string | null>(null)
 export const askBitmap = (id: string) => (open.value = id)
@@ -69,7 +70,7 @@ function Props({ id }: { id: string }) {
             <input class="field" name="name" aria-label="Name" value={b.name} />
             <p>{b.width} x {b.height} pixels, {kb(dataSize(b.src))}</p>
             <label><input type="checkbox" name="smoothing" checked={b.smoothing !== false} /> Allow smoothing</label>
-            <p><label>Compression: <select class="field" name="compression" value={b.compression ?? 'photo'}>
+            <p><label>Compression: <select class="field" name="compression" value={compressionOf(b)}>
               <option value="photo">Photo (JPEG)</option>
               <option value="lossless">Lossless (PNG/GIF)</option>
             </select></label></p>

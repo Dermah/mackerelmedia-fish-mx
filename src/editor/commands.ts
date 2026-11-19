@@ -1,4 +1,5 @@
-import { encodeGif } from '../core/gif'
+import { download, pngBlob } from './exporting'
+import { askExportMovie, askPublishSettings } from './PublishDialog'
 import { drawTimeline } from '../core/render'
 import { wouldNest, arrange, breakApart, clipDoc, convertToSymbol, copyItems, copyTimeline, usedSymbols, usedBitmaps, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
 import { viewCentre } from './Stage'
@@ -378,53 +379,10 @@ const newDoc = () => {
 }
 const revert = () => committed.value !== savedDoc && confirm('Revert to the last saved version? Changes since then are lost.') && loadDoc(savedDoc)
 /** Export Image: the current frame of the scene as a PNG at the stage size. */
-const exportImage = () => {
-  const d = committed.value
+const exportImage = async () => {
   const root = parents.value[0] ?? loc.value
-  const canvas = document.createElement('canvas')
-  canvas.width = d.width
-  canvas.height = d.height
-  const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = d.background
-  ctx.fillRect(0, 0, d.width, d.height)
-  drawTimeline(ctx, d, d.scenes[root.scene].timeline, root.frame)
-  canvas.toBlob((blob) => {
-    if (!blob) return
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = 'Untitled-1.png'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  })
-}
-/** Export Movie: every frame of every scene as a looping animated GIF at the stage size (actions are ignored, as in Flash's GIF export). */
-const exportMovie = () => {
-  const d = committed.value
-  const canvas = document.createElement('canvas')
-  canvas.width = d.width
-  canvas.height = d.height
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-  const frames: Uint8ClampedArray[] = []
-  let clips = new Map<string, number>(), seen = new Map<string, number>()
-  for (const s of d.scenes)
-    for (let f = 0; f < Math.max(1, timelineLength(s.timeline)); f++) {
-      const tick = frames.length
-      const clip = (key: string, sym: Sym) => {
-        const born = clips.get(key) ?? tick
-        seen.set(key, born)
-        return (tick - born) % Math.max(1, timelineLength(sym.timeline))
-      }
-      ctx.fillStyle = d.background
-      ctx.fillRect(0, 0, d.width, d.height)
-      drawTimeline(ctx, d, s.timeline, f, { clip })
-      ;[clips, seen] = [seen, new Map()]
-      frames.push(ctx.getImageData(0, 0, d.width, d.height).data)
-    }
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([encodeGif(d.width, d.height, frames, Math.round(100 / d.fps))], { type: 'image/gif' }))
-  a.download = 'Untitled-1.gif'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  const png = await pngBlob(committed.value, root.scene, root.frame)
+  if (png) download(png, 'Untitled-1.png')
 }
 /** An animated GIF's frames as PNG data URLs, or null for a still image or a browser without ImageDecoder. */
 async function gifFrames(file: File): Promise<string[] | null> {
@@ -636,7 +594,8 @@ export const actions: Record<string, () => void> = {
   Close: newDoc,
   Revert: revert,
   'Export Image...': exportImage,
-  'Export Movie...': exportMovie,
+  'Export Movie...': askExportMovie,
+  'Publish Settings...': askPublishSettings,
   'Import...': importImage(true),
   'Import to Library...': importImage(false),
   'Trace Bitmap...': traceBitmap,
@@ -773,7 +732,7 @@ addEventListener('keydown', (e) => {
   const run =
     // longest modifier combinations first: Ctrl+Alt+Shift+O must not reach Ctrl+O
     ctrl && e.altKey && e.shiftKey && k === 'o' ? actions.Outlines
-    : ctrl && e.altKey && e.shiftKey && k === 's' ? exportMovie
+    : ctrl && e.altKey && e.shiftKey && k === 's' ? askExportMovie
     : ctrl && e.altKey && k === 's' ? actions['Scale and Rotate...']
     : ctrl && e.shiftKey && k === 'h' ? addHint
     : ctrl && e.altKey && k === 'h' ? actions['Show Shape Hints']
@@ -817,6 +776,7 @@ addEventListener('keydown', (e) => {
     : k === 'end' ? gotoScene('Last Scene')
     : k === 'pageup' ? gotoScene('Previous Scene')
     : k === 'pagedown' ? gotoScene('Next Scene')
+    : k === 'f12' && e.shiftKey && ctrl ? askPublishSettings
     : k === 'f12' && e.shiftKey ? actions.Publish
     : k === ',' ? stepBy(-1)
     : k === '.' ? stepBy(1)

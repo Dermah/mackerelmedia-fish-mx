@@ -56,7 +56,7 @@ export type Voice = { stop(): void; ended: boolean }
  * Starts a sound `offset` seconds in; plays for `limit` seconds at most (scrubbing a stream plays one frame's
  * worth). Returns null if the sound isn't decoded yet.
  */
-export function startSound(src: string, s: FrameSound, offset = 0, limit = Infinity): Voice | null {
+export function startSound(src: string, s: FrameSound, offset = 0, limit = Infinity, out?: AudioNode): Voice | null {
   const a = audio(), buf = bufferOf(src)
   if (!a || !buf) return null
   const total = buf.duration * Math.max(1, s.loops) // Loop: how many times it plays
@@ -79,7 +79,7 @@ export function startSound(src: string, s: FrameSound, offset = 0, limit = Infin
     g.connect(merge, 0, i)
   })
   source.connect(up).connect(split)
-  merge.connect(a.destination)
+  merge.connect(out ?? a.destination)
   const v: Voice = { ended: false, stop: () => { try { source.stop() } catch { /* already stopped */ } } }
   source.onended = () => ((v.ended = true), merge.disconnect())
   source.start(now, offset % buf.duration, Math.min(limit, total - offset))
@@ -112,7 +112,7 @@ export function peaks(src: string, perSecond = 100): Float32Array[] | null {
  * playing, Stop stops it; Stream sounds play only while their frames do (see `sync`), from where the
  * playhead is. `srcOf` finds a sound's data; nothing plays while `muted()`.
  */
-export function soundPlayer(srcOf: (id: string) => string | undefined, muted: () => boolean) {
+export function soundPlayer(srcOf: (id: string) => string | undefined, muted: () => boolean, out?: AudioNode) {
   const playing = new Map<string, Set<Voice>>()
   const streams = new Map<number, { k: Keyframe; v: Voice | null; frame: number }>() // by layer
   let closed = false
@@ -126,7 +126,7 @@ export function soundPlayer(srcOf: (id: string) => string | undefined, muted: ()
     for (const v of set) if (v.ended) set.delete(v)
     if (s.sync === 'start' && set.size) return
     playing.set(s.id, set)
-    const v = startSound(src, s)
+    const v = startSound(src, s, 0, Infinity, out)
     if (v) return void set.add(v)
     // still decoding: start it once ready, unless that's more than a second late
     const off = onDecoded(() => (off(), !closed && performance.now() - asked < 1000 && sound(s, asked)))
@@ -142,7 +142,7 @@ export function soundPlayer(srcOf: (id: string) => string | undefined, muted: ()
         if (cur && (cur.k !== want || f !== cur.frame + 1 || !cur.v || cur.v.ended)) cur.v?.stop(), streams.delete(i)
         else if (cur) cur.frame = f
         const src = want && srcOf(want.sound!.id)
-        if (src && !streams.has(i)) streams.set(i, { k: want!, frame: f, v: startSound(src, want!.sound!, (f - want!.index) / fps) })
+        if (src && !streams.has(i)) streams.set(i, { k: want!, frame: f, v: startSound(src, want!.sound!, (f - want!.index) / fps, Infinity, out) })
       })
       for (const i of [...streams.keys()]) if (i >= layers.length) streams.get(i)!.v?.stop(), streams.delete(i)
     },

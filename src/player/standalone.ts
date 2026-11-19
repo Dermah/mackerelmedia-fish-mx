@@ -3,4 +3,4 @@ import { parseDoc } from '../core/model'
 import { playMovie } from './player'
 
 const doc = parseDoc(document.getElementById('movie')!.textContent!)
-playMovie(document.querySelector('canvas')!, doc)
+playMovie(document.querySelector('canvas')!, doc, false, doc.publish)

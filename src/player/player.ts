@@ -1,4 +1,4 @@
-import type { Doc, Instance, Sym, Timeline } from '../core/model'
+import type { Doc, Instance, PublishSettings, Sym, Timeline } from '../core/model'
 import { bufferOf, soundPlayer } from './audio'
 import { drawTimeline, hitFrame, hitTimeline } from '../core/render'
 import { timelineLength } from '../core/timeline'
@@ -32,7 +32,7 @@ const parsed = (src: string) => {
  * Frame actions and buttons work (see core/script.ts for the ActionScript understood).
  * Returns a function that stops playback.
  */
-export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false): () => void {
+export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false, opts: Pick<PublishSettings, 'paused' | 'loop' | 'scale'> = {}): () => void {
   const ctx = canvas.getContext('2d')!
   let heads = new Map<string, Head>() // movie clips by where they sit
   let seen = new Map<string, Head>()
@@ -118,6 +118,7 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false): (
     if (!h.playing) return
     const next = (h.frame + 1) % h.total
     if (next === h.frame) return
+    if (next === 0 && h === main && opts.loop === false) return void (h.playing = false) // Loop off: holds the last frame
     h.frame = next
     h.enter()
   }
@@ -127,10 +128,12 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false): (
     const dpr = devicePixelRatio
     const w = Math.round(box.width * dpr), h = Math.round(box.height * dpr)
     if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h]
-    const k = Math.min(w / doc.width, h / doc.height)
+    // Scale: Show All fits the whole stage in; No Border fills the box, cropping; Exact Fit stretches
+    const fit = opts.scale === 'noBorder' ? Math.max : Math.min
+    const kx = opts.scale === 'exactFit' ? w / doc.width : fit(w / doc.width, h / doc.height), ky = opts.scale === 'exactFit' ? h / doc.height : kx
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    ctx.setTransform(k, 0, 0, k, (w - doc.width * k) / 2, (h - doc.height * k) / 2)
+    ctx.setTransform(kx, 0, 0, ky, (w - doc.width * kx) / 2, (h - doc.height * ky) / 2)
     ctx.fillStyle = doc.background
     ctx.fillRect(0, 0, doc.width, doc.height)
     ctx.save()
@@ -176,6 +179,7 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false): (
   canvas.style.touchAction = 'none' // otherwise a tap that drifts turns into a pan and cancels the release
   canvas.onpointermove = at
   canvas.onpointerdown = (e) => {
+    if (waiting) (waiting = false), main.play() // Paused at Start: the first click plays
     canvas.setPointerCapture(e.pointerId)
     at(e)
     down = over
@@ -201,6 +205,8 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false): (
     syncStreams()
     draw()
   }
+  let waiting = !!opts.paused
+  if (waiting) main.playing = false
   main.enter()
   syncStreams()
   draw()

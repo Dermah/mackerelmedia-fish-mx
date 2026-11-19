@@ -13,6 +13,7 @@ import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
 import { askEnvelope, effects } from './SoundDialog'
 import { askBitmap } from './BitmapDialog'
+import { askPublishSettings } from './PublishDialog'
 import { Icon } from './icons'
 import { effectTransform, type ColorEffect, type ColorTransform } from '../core/color'
 import { fillCss, isBitmapFill, isGradient } from '../core/fill'
@@ -226,7 +227,7 @@ function Properties() {
             fps
           </span>
           <label>Publish:</label>
-          <button class="btn">Fish Player 6</button>
+          <button class="btn" onClick={askPublishSettings}>Fish Player 6</button>
         </div>
       </div>
     )

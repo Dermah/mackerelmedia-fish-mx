@@ -9,6 +9,7 @@ import { TestMovie } from './TestMovie'
 import './editorSound'
 import { EnvelopeDialog } from './SoundDialog'
 import { BitmapDialog } from './BitmapDialog'
+import { ExportMovieDialog, PublishSettingsDialog } from './PublishDialog'
 import { doc, drawer, editSymbol, exitEdit, goScene, hidePanels, showTools, isPhone, loc, parents, showFrame, showTimeline, view } from './state'
 import { Timeline } from './Timeline'
 import { ToolsPanel } from './ToolsPanel'
@@ -135,6 +136,8 @@ export function App() {
       <LayerDialog />
       <EnvelopeDialog />
       <BitmapDialog />
+      <PublishSettingsDialog />
+      <ExportMovieDialog />
       <AboutDialog />
       <TestMovie />
     </div>

@@ -1422,3 +1422,46 @@ input.tl-name {
   min-height: 2.6em;
   font-size: 11px;
 }
+
+/* Publish Settings and Export Movie */
+.publish-settings {
+  width: min(440px, calc(100vw - 8px));
+}
+.publish-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--shadow);
+}
+.publish-tab {
+  padding: 3px 10px;
+  border: 0;
+  background: var(--face);
+  box-shadow: var(--raised);
+  font: inherit;
+  color: inherit;
+}
+.publish-tab.active {
+  position: relative;
+  top: 1px;
+  font-weight: bold;
+}
+.publish-body {
+  padding: 8px;
+}
+.publish-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.publish-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 8px;
+  align-items: center;
+}
+.publish-body .hint {
+  margin: 4px 0;
+  font-size: 11px;
+  color: #444;
+}
