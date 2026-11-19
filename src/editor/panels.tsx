@@ -9,7 +9,8 @@ import { drawItems } from '../core/render'
 import { actions, duplicateSymbol, insertScene, swapBitmap, swapSymbol } from './commands'
 import { overlayTick } from './stageTools'
 import { duplicateScene, moveScene, renameScene } from '../core/scenes'
-import { clientToLocal } from './Stage'
+import { clientToLocal, viewCentre } from './Stage'
+import { componentParams, componentSize, componentSymbol, componentTypes, paramOf, type ComponentType, type Param } from '../core/components'
 import { ColorButton, swatches } from './ColorButton'
 import { askEnvelope, effects } from './SoundDialog'
 import { askBitmap } from './BitmapDialog'
@@ -18,12 +19,12 @@ import { Icon } from './icons'
 import { effectTransform, type ColorEffect, type ColorTransform } from '../core/color'
 import { fillCss, isBitmapFill, isGradient } from '../core/fill'
 import { signal } from '@preact/signals'
-import type { FrameSound, Instance, Item, Text, TextAlign } from '../core/model'
+import type { FrameSound, Instance, Item, Point, Text, TextAlign } from '../core/model'
 import { fonts } from '../core/text'
 import { setLabel, setScript, setSound, setTween } from '../core/timeline'
 import { parseScript } from '../core/script'
 import { defaultTween, type Tween } from '../core/tween'
-import { keyframeAt } from '../core/model'
+import { keyframeAt, setItems } from '../core/model'
 import { goScene, activeColor, baseItems, canEdit, commit, committed, doc, editItems, editSymbol, frameFocus, items, layers, textStyle, loc, parents, fillColor, paths, selection, setColor, setStrokeWidth, strokeColor, strokeWidth, tool } from './state'
 
 // Static shells of the docked panels. Each becomes live in the milestone that needs it.
@@ -271,7 +272,41 @@ function Properties() {
             onChange={(e) => resizeTo(i, +e.currentTarget.value, e.currentTarget)} /></label>
         ))}
       </div>
-      {only?.type === 'instance' && <ColorEffectFields inst={only} />}
+      {only?.type === 'instance' && (sym?.component ? <ComponentParams inst={only} type={sym.component} /> : <ColorEffectFields inst={only} />)}
+    </div>
+  )
+}
+
+// A component's parameters (Flash MX's Parameters tab): ticks for yes/no, lists as comma-separated text.
+const choices: Record<string, string[]> = { labelPlacement: ['right', 'left'], hScroll: ['auto', 'true', 'false'], vScroll: ['auto', 'true', 'false'] }
+function ComponentParams({ inst, type }: { inst: Instance; type: ComponentType }) {
+  const set = (name: string, v: Param) => editItems(baseItems.value.map((i) => (i.id === inst.id ? { ...inst, params: { ...inst.params, [name]: v } } : i)), true)
+  const scenesAndSymbols = Object.values(committed.value.library).filter((s) => !s.component).map((s) => s.name)
+  return (
+    <div class="props-fields component-params">
+      {componentParams[type].map(([name, def]) => {
+        const v = paramOf(type, inst, name)
+        return (
+          <>
+            <label>{name}:</label>
+            {typeof def === 'boolean' ? <input type="checkbox" aria-label={name} checked={!!v} onChange={(e) => set(name, e.currentTarget.checked)} />
+              : typeof def === 'number' ? <input class="field" type="number" aria-label={name} min="1" max="100" size={4} value={Number(v)} onChange={(e) => set(name, Math.max(1, Math.min(100, Math.round(+e.currentTarget.value) || 1)))} />
+              : Array.isArray(def) ? <input class="field" aria-label={name} placeholder="one, two, three" value={(v as string[]).join(', ')} onChange={(e) => set(name, e.currentTarget.value.split(',').map((x) => x.trim()).filter(Boolean))} />
+              : name === 'scrollContent' ? (
+                <select class="field" aria-label={name} value={String(v)} onChange={(e) => set(name, e.currentTarget.value)}>
+                  <option value="">(none)</option>
+                  {scenesAndSymbols.map((n) => <option value={n}>{n}</option>)}
+                </select>
+              )
+              : choices[name] ? (
+                <select class="field" aria-label={name} value={String(v)} onChange={(e) => set(name, e.currentTarget.value)}>
+                  {choices[name].map((c) => <option value={c}>{c}</option>)}
+                </select>
+              )
+              : <input class="field" aria-label={name} value={String(v)} onChange={(e) => set(name, e.currentTarget.value)} />}
+          </>
+        )
+      })}
     </div>
   )
 }
@@ -408,12 +443,12 @@ function Library() {
           <li
             class={s.id === pickedId ? 'selected' : ''}
             onPointerDown={() => startDrag(s.id)}
-            onDblClick={() => editSymbol(s.id)}
-            onContextMenu={(e) => (setPicked(s.id), showContext(e, ['Edit', 'Duplicate...', 'Delete'], { Edit: () => editSymbol(s.id), 'Duplicate...': () => duplicateSymbol(s.id), Delete: () => remove(s.id) }))}
+            onDblClick={() => !s.component && editSymbol(s.id)}
+            onContextMenu={(e) => (setPicked(s.id), showContext(e, s.component ? ['Delete'] : ['Edit', 'Duplicate...', 'Delete'], { Edit: () => editSymbol(s.id), 'Duplicate...': () => duplicateSymbol(s.id), Delete: () => remove(s.id) }))}
           >
             <Icon name="symbol" />
             <span class="tl-name">{s.name}</span>
-            <span>{kindNames[s.kind]}</span>
+            <span>{s.component ? 'Component' : kindNames[s.kind]}</span>
           </li>
         ))}
         {bitmaps.map((b) => (
@@ -634,11 +669,27 @@ function Swatches() {
   )
 }
 
+// Components (Ctrl+F7): drag one onto the stage, or double-click to put it in the middle. Its symbol joins
+// the Library the first time, as in Flash.
+function placeComponent(type: ComponentType, at: Point | null) {
+  if (!at || !canEdit.value) return
+  const d = committed.value, sym = d.library['component-' + type] ?? componentSymbol(type)
+  const size = componentSize[type]
+  const inst: Instance = { type: 'instance', id: newId(), symbolId: sym.id, matrix: translation(at.x - size.w / 2, at.y - size.h / 2) }
+  commit(setItems({ ...d, library: { ...d.library, [sym.id]: sym } }, loc.value, [...baseItems.value, inst]))
+  selection.value = new Set([inst.id])
+  tool.value = 'arrow'
+}
 function Components() {
+  const drag = (type: ComponentType) => {
+    const done = new AbortController()
+    addEventListener('pointerup', (e) => (done.abort(), placeComponent(type, clientToLocal(e.clientX, e.clientY))), { signal: done.signal })
+    addEventListener('pointercancel', () => done.abort(), { signal: done.signal })
+  }
   return (
-    <ul class="list">
-      {['CheckBox', 'ComboBox', 'ListBox', 'PushButton', 'RadioButton', 'ScrollBar', 'ScrollPane'].map((c) => (
-        <li><Icon name="symbol" /> {c}</li>
+    <ul class="list components-list">
+      {componentTypes.map((c) => (
+        <li onPointerDown={() => drag(c)} onDblClick={() => placeComponent(c, viewCentre())} title="Drag onto the stage, or double-click"><Icon name="symbol" /> {c}</li>
       ))}
     </ul>
   )

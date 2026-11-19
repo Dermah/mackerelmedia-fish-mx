@@ -5,7 +5,7 @@ import type { Point } from '../core/model'
 import { apply, invert } from '../core/matrix'
 import { timelineOf } from '../core/model'
 import { drawItems, drawTimeline } from '../core/render'
-import { workArea, editMulti, multiRange, multiSel, canEdit, frameFocus, viewOutlines, hideEdges, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, onionRange, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
+import { livePreview, workArea, editMulti, multiRange, multiSel, canEdit, frameFocus, viewOutlines, hideEdges, lasso, textEdit, textStyle, ctxMatrix, doc, dragOffset, items, loc, parents, pxScale, marquee, mods, onion, onionRange, playing, revert, selection, stop, totalFrames, refit, stageSize as size, tool, view, zoomAt } from './state'
 import { fontCss } from '../core/text'
 import { scaleOf } from '../core/matrix'
 import { imageLoads } from '../core/render'
@@ -100,7 +100,7 @@ export function Stage() {
       if (rootTimeline) {
         // Editing in place: everything else stays visible but faded.
         ctx.globalAlpha = 0.35
-        drawTimeline(ctx, d, rootTimeline, root.frame, { editing: true })
+        drawTimeline(ctx, d, rootTimeline, root.frame, { editing: true, noPreview: !livePreview.value })
         ctx.globalAlpha = 1
       }
       ctx.transform(...ctxMatrix.value)
@@ -122,7 +122,7 @@ export function Stage() {
             if (f === l.frame) continue
             ctx.save()
             if (multiSel.value && off) ctx.translate(off.x, off.y)
-            drawTimeline(ctx, d, timeline, f, { editing: true })
+            drawTimeline(ctx, d, timeline, f, { editing: true, noPreview: !livePreview.value })
             ctx.restore()
           }
         } else if (onion.value !== 'off' && !playing.value) {
@@ -131,11 +131,11 @@ export function Stage() {
           for (let dist = n; dist >= 1; dist--) for (const step of [-dist, dist]) {
             if (l.frame + step < 0 || l.frame + step >= totalFrames.value) continue
             ctx.globalAlpha = 0.35 - (0.17 * (dist - 1)) / Math.max(1, n - 1)
-            drawTimeline(ctx, d, timeline, l.frame + step, { outline: onion.value === 'outline', editing: true })
+            drawTimeline(ctx, d, timeline, l.frame + step, { outline: onion.value === 'outline', editing: true, noPreview: !livePreview.value })
           }
           ctx.globalAlpha = 1
         }
-        drawTimeline(ctx, d, timeline, l.frame, { moved, outline: viewOutlines.value, editing: true })
+        drawTimeline(ctx, d, timeline, l.frame, { moved, outline: viewOutlines.value, editing: true, noPreview: !livePreview.value })
       }
       ctx.restore()
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)

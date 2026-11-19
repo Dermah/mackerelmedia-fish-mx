@@ -1,5 +1,6 @@
 import { download, pngBlob } from './exporting'
 import { askExportMovie, askPublishSettings } from './PublishDialog'
+import { askCommonLibrary } from './CommonLibrary'
 import { drawTimeline } from '../core/render'
 import { wouldNest, arrange, breakApart, clipDoc, convertToSymbol, copyItems, copyTimeline, usedSymbols, usedBitmaps, mapSelection, type ArrangeHow, deleteSelection, groupSelection, selectionBounds, transformSelection } from '../core/items'
 import { viewCentre } from './Stage'
@@ -21,7 +22,7 @@ import { showHelp, askTrace, askDocument, askLayer, askScaleRotate, askSymbol, s
 import {
   baseItems, basePaths, commit, frameSel, layers, drawer, hideEdges, hidePanels, isPhone, panelOpen, showAll, showFrame, showTimeline, stageSize, viewOutlines, zoomAt, committed, editItems, editSymbol, exitEdit, loadDoc, loc, parents, loopPlayback, play, playing, redo, selection, setLoc, stop, totalFrames, undo,
   tool, items, enterEdit, snapOn, textStyle, floatPaths,
-  workArea, showTools, onionRange, canEdit, lasso, goScene, playAllScenes, macTheme, multiSel, editMulti, transformMulti,
+  livePreview, workArea, showTools, onionRange, canEdit, lasso, goScene, playAllScenes, macTheme, multiSel, editMulti, transformMulti,
 } from './state'
 
 const edit = (next: Item[]) => editItems(next, true)
@@ -144,7 +145,7 @@ const openPanel = (id: string) => () => {
   requestAnimationFrame(() => document.querySelector(`[data-panel="${id}"]`)?.scrollIntoView({ block: 'nearest' }))
 }
 const windowPanels: Record<string, string> = {
-  Scene: 'scene', Timeline: 'timeline', Properties: 'props', Actions: 'actions', 'Color Mixer': 'mixer', 'Color Swatches': 'swatches', Library: 'library', Components: 'components', Answers: 'answers',
+  Scene: 'scene', Timeline: 'timeline', Properties: 'props', Actions: 'actions', 'Color Mixer': 'mixer', 'Color Swatches': 'swatches', Library: 'library', Components: 'components', 'Component Parameters': 'props', Answers: 'answers',
 }
 
 // Shape hints (Modify > Shape): added in the middle of both shapes, then dragged into place
@@ -197,7 +198,7 @@ export const dynamicSubs: Record<string, () => { items: string[]; runs: Runs; ti
   },
 }
 /** Items whose label another menu also uses: Insert > Scene adds one, Window > Scene opens the panel. */
-export const menuRuns: Record<string, Runs> = { Insert: { Scene: insertScene }, 'Fish MX': { 'Show All': null } }
+export const menuRuns: Record<string, Runs> = { Insert: { Scene: insertScene }, 'Fish MX': { 'Show All': null }, Window: { Buttons: () => askCommonLibrary('Buttons'), Sounds: () => askCommonLibrary('Sounds') } }
 
 // Modify > Transform and Arrange
 const turn = (m: (c: Point) => Matrix) => () => {
@@ -635,6 +636,7 @@ export const actions: Record<string, () => void> = {
   'Test Movie': () => (stop(), (testing.value = committed.value)),
   'Work Area': () => (workArea.value = !workArea.value),
   'Mute Sounds': () => (muted.value = !muted.value),
+  'Enable Live Preview': () => (livePreview.value = !livePreview.value),
   Tools: () => (showTools.value = !showTools.value),
   Publish: () => publish(committed.value),
   'Default - (HTML)': () => publishPreview(committed.value),
@@ -707,6 +709,7 @@ export const checks: Record<string, () => boolean> = {
   'Hide Panels': () => hidePanels.value,
   'Work Area': () => workArea.value,
   'Mute Sounds': () => muted.value,
+  'Enable Live Preview': () => livePreview.value,
   Tools: () => showTools.value,
   'Onion 2': () => onionRange.value === 2,
   'Onion 5': () => onionRange.value === 5,
@@ -767,7 +770,7 @@ addEventListener('keydown', (e) => {
     : ctrl && k === 'e' ? () => exitEdit(parents.value.length)
     : k === 'f5' ? (e.shiftKey ? removeFrames : frame)
     : k === 'f6' ? (e.shiftKey ? clearKey : keyframe)
-    : k === 'f7' ? blankKeyframe
+    : k === 'f7' ? (ctrl ? openPanel('components') : e.altKey ? openPanel('props') : blankKeyframe)
     : k === 'enter' ? (ctrl ? actions[e.altKey ? 'Test Scene' : 'Test Movie'] : togglePlay)
     : k === 'f2' && e.shiftKey ? openPanel('scene')
     : k === 'f1' ? showHelp

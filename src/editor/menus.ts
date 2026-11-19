@@ -246,6 +246,7 @@ export const menus = [
 
 /** Submenu contents, by the label of the item that opens them (or 'Menu/label' where labels repeat). Submenus not listed stay greyed. */
 export const submenus: Record<string, string[]> = {
+  'Common Libraries': ['Buttons', 'Sounds', 'Learning Interactions'],
   Transform: [
     'Free Transform', 'Distort', 'Envelope', 'Scale', 'Rotate and Skew', 'Scale and Rotate...\tCtrl+Alt+S', '-',
     'Rotate 90° CW\tCtrl+Shift+9', 'Rotate 90° CCW\tCtrl+Shift+7', '-', 'Flip Vertical', 'Flip Horizontal', '-', 'Remove Transform',

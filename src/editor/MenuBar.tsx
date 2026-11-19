@@ -36,7 +36,7 @@ function MenuItems({ items, runs, menu, ticked }: { items: readonly string[]; ru
               <span>{label}</span>
               <span>▸</span>
               <div class="menu sub" role="menu">
-                <MenuItems items={kids} runs={dyn?.runs} menu={menu} ticked={dyn?.ticked} />
+                <MenuItems items={kids} runs={dyn?.runs ?? runs} menu={menu} ticked={dyn?.ticked} />
               </div>
             </div>
           )

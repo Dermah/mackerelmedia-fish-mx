@@ -3,6 +3,8 @@ import { blockEnd, parentOf, timelineLength } from './timeline'
 import { itemsAt } from './tween'
 import { drawText, textSize } from './text'
 import { fillPath, isBitmapFill } from './fill'
+import { componentSize, drawComponent, drawComponentBox, paramOf, type ComponentState } from './components'
+import { itemBounds } from './items'
 import { combine, effectTransform, isNoColor, transformColor, type ColorTransform } from './color'
 
 // Paths are immutable, so a built Path2D can be cached against the command array.
@@ -72,6 +74,40 @@ export type DrawOptions = {
   head?: string
   /** The editor: guide layers show, and a mask only masks while it and the layer inside it are both locked (as in Flash). */
   editing?: boolean
+  /** Player only: a component's state, called with its unscaled transform set on `ctx` (`w` x `h` is its box). */
+  component?: (key: string, sym: Sym, inst: Instance, ctx: CanvasRenderingContext2D, w: number, h: number) => ComponentState
+  /** Editor only: Enable Live Preview off draws components as labelled boxes. */
+  noPreview?: boolean
+}
+
+/** A component instance: drawn at its scaled size without stretching (the transform's scale is taken back out). */
+function drawComponentItem(ctx: CanvasRenderingContext2D, doc: Doc, sym: Sym, inst: Instance, opts: DrawOptions, key: string, depth: number) {
+  const type = sym.component!, base = componentSize[type], m = inst.matrix
+  const sx = Math.hypot(m[0], m[1]) || 1, sy = Math.hypot(m[2], m[3]) || 1, w = base.w * sx, h = base.h * sy
+  ctx.save()
+  ctx.scale(1 / sx, 1 / sy)
+  if (opts.color) {
+    ctx.strokeStyle = opts.color
+    ctx.lineWidth = 1 / Math.sqrt(Math.abs(ctx.getTransform().a * ctx.getTransform().d - ctx.getTransform().b * ctx.getTransform().c) || 1)
+    ctx.strokeRect(0, 0, w, h)
+  } else if (opts.noPreview) drawComponentBox(ctx, type, w, h)
+  else {
+    const state = opts.component?.(key, sym, inst, ctx, w, h) ?? {}
+    const name = type === 'ScrollPane' && paramOf(type, inst, 'scrollContent'), inner = name ? Object.values(doc.library).find((s) => s.name === name && !s.component) : null
+    const content = inner && depth < 12 ? { size: contentSize(doc, inner), draw: () => drawTimeline(ctx, doc, inner.timeline, 0, { ...opts, key: key + '/pane' }, depth + 1) } : undefined
+    drawComponent(ctx, type, inst, w, h, state, content)
+  }
+  ctx.restore()
+}
+/** A ScrollPane's content size: from its symbol's origin to the far edges of what it shows on frame 1. */
+export function contentSize(doc: Doc, sym: Sym) {
+  const items = sym.timeline.layers.flatMap((l) => keyframeAt(l, 0)?.items ?? [])
+  let w = 0, h = 0
+  for (const i of items) {
+    const b = itemBounds(doc, i)
+    if (b) (w = Math.max(w, b.x + b.w)), (h = Math.max(h, b.y + b.h))
+  }
+  return { w, h }
 }
 
 /** Which frame of a symbol an instance shows when its parent keyframe has been showing for `local` frames. */
@@ -154,9 +190,12 @@ export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[]
         const own = effectTransform(item.effect)
         const ct = isNoColor(own) ? opts.ct : opts.ct ? combine(opts.ct, own) : own
         const key = `${opts.key ?? ''}:${n}:${item.symbolId}`
-        const clip = sym?.kind === 'movieclip' && opts.clip
-        const frame = sym && (clip ? opts.clip!(key, sym) : sym.kind === 'button' && opts.button ? opts.button(key, sym, item, opts.head ?? '', ctx) : symbolFrame(sym, item, local))
-        if (sym && depth < 12) drawTimeline(ctx, doc, sym.timeline, frame || 0, { ...opts, ct, key, head: clip ? key : opts.head }, depth + 1)
+        if (sym?.component) drawComponentItem(ctx, doc, sym, item, opts, key, depth)
+        else {
+          const clip = sym?.kind === 'movieclip' && opts.clip
+          const frame = sym && (clip ? opts.clip!(key, sym) : sym.kind === 'button' && opts.button ? opts.button(key, sym, item, opts.head ?? '', ctx) : symbolFrame(sym, item, local))
+          if (sym && depth < 12) drawTimeline(ctx, doc, sym.timeline, frame || 0, { ...opts, ct, key, head: clip ? key : opts.head }, depth + 1)
+        }
       }
       ctx.restore()
     })
@@ -244,6 +283,10 @@ function hitItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[], x: num
       const { w, h } = item.type === 'text' ? textSize(item) : { w: b?.width ?? 0, h: b?.height ?? 0 }
       ctx.beginPath()
       ctx.rect(0, 0, w, h)
+      hit = ctx.isPointInPath(x, y)
+    } else if (sym && sym.component) {
+      ctx.beginPath()
+      ctx.rect(0, 0, componentSize[sym.component].w, componentSize[sym.component].h)
       hit = ctx.isPointInPath(x, y)
     } else if (sym && depth < 12) hit = hitTimeline(ctx, doc, sym.timeline, sym.kind === 'button' ? hitFrame(sym) : 0, x, y, depth + 1)
     ctx.restore()

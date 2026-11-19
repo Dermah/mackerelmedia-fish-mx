@@ -1,5 +1,6 @@
 import { bounds, union } from './geom'
 import { textSize } from './text'
+import { componentSize } from './components'
 import { transformFill } from './fill'
 import { identity, multiply, scaleOf, transformCmds, transformRect, translation, type Matrix } from './matrix'
 import { getItems, keyframeAt, newId, newLayer, setItems, type Cmd, type Doc, type Group, type Instance, type Item, type Loc, type Path, type Rect, type Shape, type SymbolKind, type Timeline } from './model'
@@ -50,6 +51,7 @@ export function itemBounds(doc: Doc, item: Item, depth = 0): Rect | null {
     return b ? transformRect({ x: 0, y: 0, w: b.width, h: b.height }, item.matrix) : null
   }
   const sym = item.type === 'instance' ? doc.library[item.symbolId] : null
+  if (sym?.component) return transformRect({ x: 0, y: 0, ...componentSize[sym.component] }, item.matrix)
   const inner = item.type === 'group' ? item.items : sym && depth < 12 ? timelineItems(sym.timeline, 0) : []
   const box = unite(inner.map((i) => itemBounds(doc, i, depth + 1)))
   return box && transformRect(box, item.matrix)

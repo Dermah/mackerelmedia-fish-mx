@@ -328,6 +328,8 @@ export const showTimeline = signal(true)
 export const showTools = signal(true)
 /** View > Work Area: off hides everything outside the stage. */
 export const workArea = signal(true)
+/** Control > Enable Live Preview: components draw themselves on the stage (off: labelled boxes). */
+export const livePreview = signal(true)
 /** Docked panels' open state by id, so the Window menu can open them; unset means the panel's default. */
 export const panelOpen = signal<Record<string, boolean>>({})
 /** Phone: the panel showing as a drawer over the stage. */

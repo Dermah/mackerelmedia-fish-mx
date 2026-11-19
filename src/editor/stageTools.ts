@@ -4,6 +4,7 @@ import { itemBounds, selectionBounds, transformSelection } from '../core/items'
 import { apply, identity, invert, multiply, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
 import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect, type Text } from '../core/model'
 import { textSize } from '../core/text'
+import { componentSize } from '../core/components'
 import { dragGradient, fillFor, gradientHandles, isBitmapFill, isGradient, transformFill, type Fill, type GradHandle, type Gradient } from '../core/fill'
 import { connected, cutOut, eraseArea, mergeAdd, regionAt } from '../core/merge'
 import { bitmapImage, path2d } from '../core/render'
@@ -179,6 +180,11 @@ function hitAny(list: Item[], pt: Point, reach: number, depth = 0): boolean {
       return q.x > -reach && q.y > -reach && q.x < w + reach && q.y < h + reach
     }
     const sym = item.type === 'instance' ? doc.value.library[item.symbolId] : null
+    if (sym?.component) {
+      // a component is hit anywhere in its box
+      const q = apply(invert(item.matrix), pt), { w, h } = componentSize[sym.component], k = reach / (scaleOf(item.matrix) || 1)
+      return q.x > -k && q.y > -k && q.x < w + k && q.y < h + k
+    }
     const inner = item.type === 'group' ? item.items : sym && depth < 12 ? sym.timeline.layers.flatMap((l) => (l.visible ? (keyframeAt(l, 0)?.items ?? []) : [])) : []
     return hitAny(inner, apply(invert(item.matrix), pt), reach / (scaleOf(item.matrix) || 1), depth + 1)
   })

@@ -1,6 +1,7 @@
 import type { Doc, Instance, PublishSettings, Sym, Timeline } from '../core/model'
 import { bufferOf, soundPlayer } from './audio'
-import { drawTimeline, hitFrame, hitTimeline } from '../core/render'
+import { contentSize, drawTimeline, hitFrame, hitTimeline } from '../core/render'
+import { componentDrop, paramOf, pressComponent, type ComponentState, type ComponentType } from '../core/components'
 import { timelineLength } from '../core/timeline'
 import { parseScript, runCalls, safeURL, type Arg, type Playhead, type Script } from '../core/script'
 
@@ -158,16 +159,35 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false, op
       const state = over?.key === key ? (down?.key === key ? 2 : 1) : 0
       return Math.min(state, timelineLength(sym.timeline) - 1)
     }
-    drawTimeline(ctx, doc, scene.timeline, main.frame - scene.start, { clip, button })
+    comps = []
+    const component = (key: string, sym: Sym, inst: Instance, g: CanvasRenderingContext2D, w: number, h: number) => {
+      const state = compState.get(key) ?? {}
+      comps.push({ key, type: sym.component!, inst, inv: g.getTransform().inverse(), w, h, drop: componentDrop(sym.component!, inst, state) })
+      return state
+    }
+    drawTimeline(ctx, doc, scene.timeline, main.frame - scene.start, { clip, button, component })
     ctx.restore()
     ;[heads, seen] = [seen, new Map()] // clips not drawn this frame have left the stage and restart if they return
     if (hovered?.key !== over?.key) {
       if (over && !down) fire(over, 'rollOut')
       over = hovered
       if (over && !down) fire(over, 'rollOver')
-      canvas.style.cursor = over ? 'pointer' : ''
+      canvas.style.cursor = over || compAt() ? 'pointer' : ''
       if (again) draw(false) // show the new state now (once: a rollOver jump could otherwise ping-pong)
     }
+  }
+  // Components: their state by where they sit, and where each was drawn last frame (topmost last)
+  type Comp = { key: string; type: ComponentType; inst: Instance; inv: DOMMatrix; w: number; h: number; drop: number }
+  const compState = new Map<string, ComponentState>()
+  let comps: Comp[] = [], pressed: Comp | null = null, scrolling = false
+  const local = (c: Comp) => pointer && c.inv.transformPoint(new DOMPoint(pointer.x, pointer.y))
+  const compAt = () => [...comps].reverse().find((c) => { const q = local(c); return q && q.x >= 0 && q.y >= 0 && q.x <= c.w && q.y <= c.h + c.drop })
+  const press = (c: Comp) => {
+    const q = local(c)!, name = c.type === 'ScrollPane' && paramOf(c.type, c.inst, 'scrollContent'), inner = name ? Object.values(doc.library).find((x) => x.name === name && !x.component) : null
+    const next = pressComponent(c.type, c.inst, c.w, c.h, compState.get(c.key) ?? {}, q.x, q.y, inner ? contentSize(doc, inner) : undefined)
+    if (c.type === 'RadioButton') // one choice per group
+      for (const o of comps) if (o.type === 'RadioButton' && o !== c && paramOf('RadioButton', o.inst, 'groupName') === paramOf('RadioButton', c.inst, 'groupName')) compState.set(o.key, { ...compState.get(o.key), checked: false })
+    compState.set(c.key, next)
   }
   const fire = (b: Button, event: string) => run(b.inst.script, (b.head && heads.get(b.head)) || main, event)
 
@@ -177,16 +197,35 @@ export function playMovie(canvas: HTMLCanvasElement, doc: Doc, muted = false, op
     draw()
   }
   canvas.style.touchAction = 'none' // otherwise a tap that drifts turns into a pan and cancels the release
-  canvas.onpointermove = at
+  canvas.onpointermove = (e) => {
+    at(e)
+    // dragging a scroll thumb
+    if (pressed && scrolling) (press(pressed), draw())
+  }
   canvas.onpointerdown = (e) => {
     if (waiting) (waiting = false), main.play() // Paused at Start: the first click plays
     canvas.setPointerCapture(e.pointerId)
     at(e)
+    pressed = compAt() ?? null
+    for (const c of comps) if (c !== pressed && compState.get(c.key)?.open) compState.set(c.key, { ...compState.get(c.key), open: false }) // a click elsewhere closes open lists
+    if (pressed) {
+      const was = compState.get(pressed.key)
+      press(pressed)
+      const now = compState.get(pressed.key)
+      scrolling = now?.scroll !== was?.scroll || now?.scrollX !== was?.scrollX // the press was on a scroll bar
+      return void draw()
+    }
     down = over
     if (down) (fire(down, 'press'), draw())
   }
   canvas.onpointerup = (e) => {
     at(e)
+    if (pressed) {
+      const st = compState.get(pressed.key)
+      if (st?.down) compState.set(pressed.key, { ...st, down: false })
+      pressed = null
+      return void draw()
+    }
     const b = down
     down = null
     if (b) (fire(b, b.key === over?.key ? 'release' : 'releaseOutside'), draw())
