@@ -30,3 +30,13 @@ test('Trace Bitmap groups close colours, folds specks into their surroundings, a
   expect(out.map((c) => c.loops.length)).toEqual([1, 1]) // the speck joined the blue
   expect(traceColors(px, w, h, 30, 1).length).toBe(3)
 })
+
+test('Magic Wand takes the joined pixels of a similar colour', async () => {
+  const { wandMask } = await import('./trace')
+  // 4x2: red red blue red / red red red red  -> the blue pixel splits nothing; red is all joined but blue
+  const px = [[255, 0, 0], [250, 0, 0], [0, 0, 255], [255, 0, 0], [255, 0, 0], [255, 0, 0], [255, 0, 0], [255, 0, 0]]
+  const rgba = new Uint8ClampedArray(px.flatMap((p) => [...p, 255]))
+  expect([...wandMask(rgba, 4, 2, 0, 0, 10)]).toEqual([1, 1, 0, 1, 1, 1, 1, 1])
+  expect([...wandMask(rgba, 4, 2, 0, 0, 2)]).toEqual([1, 0, 0, 1, 1, 1, 1, 1])
+  expect([...wandMask(rgba, 4, 2, 2, 0, 10)]).toEqual([0, 0, 1, 0, 0, 0, 0, 0])
+})

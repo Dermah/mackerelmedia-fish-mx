@@ -9,19 +9,27 @@ import type { Cmd, Point } from './model'
  * Fill Transform tool edits.
  */
 export type Gradient = { kind: 'linear' | 'radial'; stops: { at: number; color: string }[]; matrix: Matrix }
-export type Fill = string | Gradient
+/** A bitmap fill (Break Apart on a bitmap, or the Mixer's Bitmap type): the image tiled, placed by `matrix`. */
+export type BitmapFill = { kind: 'bitmap'; bitmapId: string; matrix: Matrix }
+export type Fill = string | Gradient | BitmapFill
 
-export const isGradient = (f: Fill | null | undefined): f is Gradient => typeof f === 'object' && f !== null
+export const isGradient = (f: Fill | null | undefined): f is Gradient => typeof f === 'object' && f !== null && f.kind !== 'bitmap'
+export const isBitmapFill = (f: Fill | null | undefined): f is BitmapFill => typeof f === 'object' && f !== null && f.kind === 'bitmap'
 
 /** A fill ready to put on a path: gradients are stretched over the path's box, as new Flash fills are. */
 export function fillFor(f: Fill, cmds: Cmd[]): Fill {
+  if (isBitmapFill(f)) {
+    // a new bitmap fill starts tiling at the shape's top-left corner
+    const b = bounds(cmds)
+    return { ...f, matrix: [1, 0, 0, 1, b.x, b.y] }
+  }
   if (!isGradient(f)) return f
   const b = bounds(cmds)
   return { ...f, matrix: [b.w / 2 || 1, 0, 0, (f.kind === 'radial' ? b.h : b.w) / 2 || 1, b.x + b.w / 2, b.y + b.h / 2] }
 }
 
 /** The fill after its path has been transformed by `m`. */
-export const transformFill = (f: Fill, m: Matrix): Fill => (isGradient(f) ? { ...f, matrix: multiply(m, f.matrix) } : f)
+export const transformFill = (f: Fill, m: Matrix): Fill => (typeof f === 'object' ? { ...f, matrix: multiply(m, f.matrix) } : f)
 
 // Fill Transform handles, as in Flash MX, at points of the gradient's own space.
 export type GradHandle = 'centre' | 'width' | 'rotate' | 'size'
@@ -48,11 +56,12 @@ export function dragGradient(m: Gradient['matrix'], handle: GradHandle, from: Po
   return [a * cs - b * sn, a * sn + b * cs, c * cs - d * sn, c * sn + d * cs, x, y]
 }
 /** CSS for showing a fill on a swatch. */
-export const fillCss = (f: Fill) =>
+export const fillCss = (f: Fill, bitmapSrc?: string) =>
+  isBitmapFill(f) ? (bitmapSrc ? `url("${bitmapSrc}") 0 0 / 16px` : '#c0c0c0') :
   isGradient(f) ? `${f.kind === 'radial' ? 'radial-gradient(circle' : 'linear-gradient(90deg'}, ${f.stops.map((s) => `${s.color} ${s.at * 100}%`).join(', ')})` : f
 
 /** Paints `p` with `f` on `ctx`. Gradients are drawn by clipping to the path and filling gradient space. */
-export function fillPath(ctx: CanvasRenderingContext2D, p: Path2D, f: Fill, ct?: ColorTransform) {
+export function fillPath(ctx: CanvasRenderingContext2D, p: Path2D, f: string | Gradient, ct?: ColorTransform) {
   const paint = (c: string) => (ct ? transformColor(ct, c) : c)
   if (!isGradient(f)) {
     ctx.fillStyle = paint(f)

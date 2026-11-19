@@ -1,12 +1,13 @@
 import { effect, signal } from '@preact/signals'
-import { anchorPoints, bendSegment, bounds, brushCmds, contains, lineCmds, moveVertex, nearestCmd, rectCmds as boxCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, snapAngle, snapSquare } from '../core/geom'
+import { anchorPoints, bendSegment, bounds, brushCmds, contains, lineCmds, moveVertex, nearestCmd, rectCmds as boxCmds, ovalCmds, pencilCmds, rectCmds, rectFrom, simplify, snapAngle, snapSquare } from '../core/geom'
 import { itemBounds, selectionBounds, transformSelection } from '../core/items'
 import { apply, identity, invert, multiply, rotateAbout, scaleAbout, scaleOf, skewAbout, translation, type Matrix } from '../core/matrix'
 import { getItems, keyframeAt, newId, type Cmd, type Group, type Instance, type Item, type Path, type Point, type Rect, type Text } from '../core/model'
 import { textSize } from '../core/text'
-import { dragGradient, fillFor, gradientHandles, isGradient, transformFill, type Fill, type GradHandle, type Gradient } from '../core/fill'
+import { dragGradient, fillFor, gradientHandles, isBitmapFill, isGradient, transformFill, type Fill, type GradHandle, type Gradient } from '../core/fill'
 import { connected, cutOut, eraseArea, mergeAdd, regionAt } from '../core/merge'
-import { path2d } from '../core/render'
+import { bitmapImage, path2d } from '../core/render'
+import { traceMask, wandMask } from '../core/trace'
 import { parentOf, setHints } from '../core/timeline'
 import { nearestOnGuide, tweenEnd } from '../core/tween'
 import {
@@ -314,9 +315,33 @@ function lassoSelect(pts: Point[]) {
 }
 /** Moves the polygon lasso's trailing corner to the pointer (mouse hover between clicks). */
 export const lassoHover = (pt: Point) => lassoPolygon.value && lasso.value && (lasso.value = [...lasso.value.slice(0, -1), pt])
+// Magic Wand (a Lasso option): click a broken-apart bitmap to select the joined area of a similar colour.
+export const magicWand = signal(false)
+export const wandThreshold = signal(10)
+function wandSelect(pt: Point, add: boolean) {
+  const sel = new Set(add ? selection.value : [])
+  const hit = [...paths.value].reverse().find((p) => isBitmapFill(p.fill) && scratch.isPointInPath(path2d(p.cmds), pt.x, pt.y, 'evenodd'))
+  const f = hit?.fill, b = isBitmapFill(f) ? doc.value.bitmaps?.[f.bitmapId] : null
+  const img = b && bitmapImage(b.src)
+  if (!isBitmapFill(f) || !b || !img) return void (selection.value = sel)
+  const c = document.createElement('canvas')
+  ;[c.width, c.height] = [b.width, b.height]
+  const g = c.getContext('2d', { willReadFrequently: true })!
+  g.drawImage(img, 0, 0)
+  // which tile of the repeating image was clicked, and the pixel in it
+  const q = apply(invert(f.matrix), pt), tx = Math.floor(q.x / b.width), ty = Math.floor(q.y / b.height)
+  const x = Math.floor(q.x - tx * b.width), y = Math.floor(q.y - ty * b.height)
+  const mask = wandMask(g.getImageData(0, 0, b.width, b.height).data, b.width, b.height, x, y, wandThreshold.value)
+  const toStage = multiply(f.matrix, translation(tx * b.width, ty * b.height))
+  const cmds: Cmd[] = traceMask((i, j) => mask[j * b.width + i] === 1, b.width, b.height).flatMap((loop) =>
+    simplify(loop, 0.7).map((p, i): Cmd => { const s = apply(toStage, p); return [i ? 'L' : 'M', s.x, s.y] }).concat([['Z']]))
+  if (cmds.length) selectCut(cmds, sel)
+  selection.value = sel
+}
 const lassoTool: StageTool = {
   down(e) {
     start = e
+    if (magicWand.value) return wandSelect(e.pt, e.shift)
     if (!lassoPolygon.value || !lasso.value) {
       lassoShift = e.shift
       lassoLast = performance.now()

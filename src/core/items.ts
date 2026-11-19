@@ -2,7 +2,7 @@ import { bounds, union } from './geom'
 import { textSize } from './text'
 import { transformFill } from './fill'
 import { identity, multiply, scaleOf, transformCmds, transformRect, translation, type Matrix } from './matrix'
-import { getItems, keyframeAt, newId, newLayer, setItems, type Doc, type Group, type Instance, type Item, type Loc, type Path, type Rect, type Shape, type SymbolKind, type Timeline } from './model'
+import { getItems, keyframeAt, newId, newLayer, setItems, type Cmd, type Doc, type Group, type Instance, type Item, type Loc, type Path, type Rect, type Shape, type SymbolKind, type Timeline } from './model'
 
 // Operations on the items in one container (a keyframe or a group). A selection is a set of
 // ids: raw paths and whole items (groups, instances) can be selected together.
@@ -78,6 +78,15 @@ export function breakApart(doc: Doc, items: Item[], sel: Set<string>, instances:
   const rest: Item[] = []
   for (const item of items) {
     if (isShape(item)) continue
+    const bmp = item.type === 'bitmap' && instances && sel.has(item.id) && doc.bitmaps?.[item.bitmapId]
+    if (bmp && item.type === 'bitmap') {
+      // a bitmap breaks apart into a rectangle filled with itself, which the Magic Wand and Eraser can then cut
+      const box: Cmd[] = [['M', 0, 0], ['L', bmp.width, 0], ['L', bmp.width, bmp.height], ['L', 0, bmp.height], ['Z']]
+      const id = newId()
+      paths.push({ id, cmds: transformCmds(box, item.matrix), fill: { kind: 'bitmap', bitmapId: item.bitmapId, matrix: item.matrix } })
+      released.add(id)
+      continue
+    }
     const sym = item.type === 'instance' && instances ? doc.library[item.symbolId] : null
     const inner = !sel.has(item.id) ? null : item.type === 'group' ? item.items : sym ? copyItems(timelineItems(sym.timeline, 0)) : null
     if (!inner) {
@@ -88,7 +97,7 @@ export function breakApart(doc: Doc, items: Item[], sel: Set<string>, instances:
       if (isShape(child)) {
         for (const p of child.paths) {
           const stroke = p.stroke && { ...p.stroke, width: p.stroke.width * scaleOf(item.matrix) }
-          paths.push({ ...p, cmds: transformCmds(p.cmds, item.matrix), stroke })
+          paths.push({ ...p, cmds: transformCmds(p.cmds, item.matrix), stroke, ...(p.fill && { fill: transformFill(p.fill, item.matrix) }) })
           released.add(p.id)
         }
       } else {
@@ -177,7 +186,11 @@ export function usedSymbols(doc: Doc, items: Item[]): Doc['library'] {
 export function usedBitmaps(doc: Doc, items: Item[]): NonNullable<Doc['bitmaps']> {
   const out: NonNullable<Doc['bitmaps']> = {}
   const visit = (list: Item[]): void =>
-    list.forEach((i) => (i.type === 'group' ? visit(i.items) : i.type === 'bitmap' && doc.bitmaps?.[i.bitmapId] ? (out[i.bitmapId] = doc.bitmaps[i.bitmapId]) : undefined))
+    list.forEach((i) => {
+      const ids = i.type === 'bitmap' ? [i.bitmapId] : i.type === 'shape' ? i.paths.flatMap((p) => (typeof p.fill === 'object' && p.fill.kind === 'bitmap' ? [p.fill.bitmapId] : [])) : []
+      for (const id of ids) if (doc.bitmaps?.[id]) out[id] = doc.bitmaps[id]
+      if (i.type === 'group') visit(i.items)
+    })
   visit(items)
   for (const s of Object.values(usedSymbols(doc, items))) for (const l of s.timeline.layers) for (const k of l.keyframes) visit(k.items)
   return out
@@ -185,7 +198,8 @@ export function usedBitmaps(doc: Doc, items: Item[]): NonNullable<Doc['bitmaps']
 /** How many times a bitmap is placed anywhere in the document. */
 export const bitmapUses = (doc: Doc, id: string) => {
   let n = 0
-  const visit = (list: Item[]): void => list.forEach((i) => (i.type === 'group' ? visit(i.items) : i.type === 'bitmap' && i.bitmapId === id && n++))
+  const visit = (list: Item[]): void =>
+    list.forEach((i) => (i.type === 'group' ? visit(i.items) : i.type === 'bitmap' ? i.bitmapId === id && n++ : i.type === 'shape' && (n += i.paths.filter((p) => typeof p.fill === 'object' && p.fill.kind === 'bitmap' && p.fill.bitmapId === id).length)))
   for (const t of [...doc.scenes.map((s) => s.timeline), ...Object.values(doc.library).map((s) => s.timeline)]) for (const l of t.layers) for (const k of l.keyframes) visit(k.items)
   return n
 }

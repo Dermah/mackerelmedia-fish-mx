@@ -2,7 +2,7 @@ import { keyframeAt, type BitmapItem, type Cmd, type Doc, type Instance, type It
 import { blockEnd, parentOf, timelineLength } from './timeline'
 import { itemsAt } from './tween'
 import { drawText, textSize } from './text'
-import { fillPath } from './fill'
+import { fillPath, isBitmapFill } from './fill'
 import { combine, effectTransform, isNoColor, transformColor, type ColorTransform } from './color'
 
 // Paths are immutable, so a built Path2D can be cached against the command array.
@@ -25,7 +25,7 @@ export function path2d(cmds: Cmd[]): Path2D {
 }
 
 /** Draws a path. With `outline`, draws only its edge as a hairline in that colour (layer outline mode). */
-export function drawPath(ctx: CanvasRenderingContext2D, path: Path, outline?: string, ct?: ColorTransform) {
+export function drawPath(ctx: CanvasRenderingContext2D, path: Path, outline?: string, ct?: ColorTransform, doc?: Doc) {
   const paint = (c: string) => (ct ? transformColor(ct, c) : c)
   const p = path2d(path.cmds)
   if (outline) {
@@ -35,7 +35,17 @@ export function drawPath(ctx: CanvasRenderingContext2D, path: Path, outline?: st
     ctx.stroke(p)
     return
   }
-  if (path.fill) fillPath(ctx, p, path.fill, ct)
+  const f = path.fill
+  if (isBitmapFill(f)) {
+    // the image tiled through the path; a missing or still-loading image shows grey
+    const img = doc?.bitmaps?.[f.bitmapId] && bitmapImage(doc.bitmaps[f.bitmapId].src)
+    ctx.save()
+    ctx.clip(p, 'evenodd')
+    ctx.transform(...f.matrix)
+    ctx.fillStyle = (img && ctx.createPattern(img, 'repeat')) || '#c0c0c0'
+    ctx.fillRect(-1e5, -1e5, 2e5, 2e5)
+    ctx.restore()
+  } else if (f) fillPath(ctx, p, f, ct)
   if (path.stroke) {
     ctx.strokeStyle = paint(path.stroke.color)
     ctx.lineWidth = path.stroke.width
@@ -95,7 +105,8 @@ function drawBitmap(ctx: CanvasRenderingContext2D, doc: Doc, item: BitmapItem, o
   }
   const img = bitmapImage(b.src)
   if (!img) return
-  if (!opts.ct) return ctx.drawImage(img, 0, 0, b.width, b.height)
+  ctx.imageSmoothingEnabled = b.smoothing !== false
+  if (!opts.ct) return void (ctx.drawImage(img, 0, 0, b.width, b.height), (ctx.imageSmoothingEnabled = true))
   // a colour effect from an enclosing instance: recolour a copy pixel by pixel
   const c = document.createElement('canvas')
   ;[c.width, c.height] = [b.width, b.height]
@@ -112,6 +123,7 @@ function drawBitmap(ctx: CanvasRenderingContext2D, doc: Doc, item: BitmapItem, o
   }
   g.putImageData(data, 0, 0)
   ctx.drawImage(c, 0, 0)
+  ctx.imageSmoothingEnabled = true
 }
 
 /** Draws a container's items. `local` is how many frames the enclosing keyframe has been showing. */
@@ -127,7 +139,7 @@ export function drawItems(ctx: CanvasRenderingContext2D, doc: Doc, items: Item[]
   items.forEach((item) => {
     if (item.type !== 'shape') n++
     if (item.type === 'shape') {
-      for (const p of item.paths) shifted(p.id, () => drawPath(ctx, p, opts.color, opts.ct))
+      for (const p of item.paths) shifted(p.id, () => drawPath(ctx, p, opts.color, opts.ct, doc))
       return
     }
     shifted(item.id, () => {

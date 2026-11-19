@@ -8,6 +8,7 @@ import { HelpDialog, AboutDialog, DocumentDialog, ScaleRotateDialog, TraceDialog
 import { TestMovie } from './TestMovie'
 import './editorSound'
 import { EnvelopeDialog } from './SoundDialog'
+import { BitmapDialog } from './BitmapDialog'
 import { doc, drawer, editSymbol, exitEdit, goScene, hidePanels, showTools, isPhone, loc, parents, showFrame, showTimeline, view } from './state'
 import { Timeline } from './Timeline'
 import { ToolsPanel } from './ToolsPanel'
@@ -133,6 +134,7 @@ export function App() {
       <HelpDialog />
       <LayerDialog />
       <EnvelopeDialog />
+      <BitmapDialog />
       <AboutDialog />
       <TestMovie />
     </div>

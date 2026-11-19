@@ -1,7 +1,7 @@
 import { Icon, type IconName } from './icons'
 import { actions } from './commands'
 import { ColorButton } from './ColorButton'
-import { gapSize, lassoPolygon, lockFill } from './stageTools'
+import { gapSize, lassoPolygon, lockFill, magicWand, wandThreshold } from './stageTools'
 import { snapOn, activeColor, brushSize, eraserSize, fillColor, mods, setColor, strokeColor, tool } from './state'
 
 type Tool = [id: IconName, name: string, key: string]
@@ -110,9 +110,22 @@ export function ToolsPanel() {
         {tool.value === 'lasso' ? <Flat icon="lassoPolygon" label="Polygon Mode" on={lassoPolygon.value} run={() => (lassoPolygon.value = !lassoPolygon.value)} />
           : tool.value === 'brush' || tool.value === 'paintBucket' ? <Flat icon="lockFill" label="Lock Fill" on={lockFill.value} run={() => (lockFill.value = !lockFill.value)} />
           : <span />}
-        <Flat icon="smooth" label="Smooth" run={actions.Smooth} />
-        <Flat icon="straighten" label="Straighten" run={actions.Straighten} />
+        {tool.value === 'lasso' ? (
+          <>
+            <Flat icon="magicWand" label="Magic Wand" on={magicWand.value} run={() => (magicWand.value = !magicWand.value)} />
+            <span />
+          </>
+        ) : (
+          <>
+            <Flat icon="smooth" label="Smooth" run={actions.Smooth} />
+            <Flat icon="straighten" label="Straighten" run={actions.Straighten} />
+          </>
+        )}
       </div>
+      {tool.value === 'lasso' && magicWand.value && (
+        <label class="wand-threshold">Threshold: <input class="field" type="number" aria-label="Magic Wand threshold" min="0" max="200" size={3} value={wandThreshold.value}
+          onChange={(e) => (wandThreshold.value = Math.max(0, Math.min(200, Math.round(+e.currentTarget.value) || 0)))} /></label>
+      )}
       <div class="mods" role="group" aria-label="Modifier keys">
         <Mod k="shift" />
         <Mod k="alt" />

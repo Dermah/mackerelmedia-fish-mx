@@ -1380,3 +1380,45 @@ input.tl-name {
 .envelope .dialog-buttons .spacer {
   flex: 1;
 }
+.mixer-bitmaps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-height: 80px;
+  overflow: auto;
+}
+.mixer-bitmaps img {
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  border: 1px solid var(--shadow);
+}
+.mixer-bitmaps img.selected {
+  outline: 2px solid var(--select);
+}
+.wand-threshold {
+  display: block;
+  padding: 2px 4px;
+  font-size: 11px;
+}
+.bitmap-props {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  padding: 8px;
+  max-width: min(480px, calc(100vw - 16px));
+}
+.bitmap-props img {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  background: #fff;
+  border: 1px solid var(--shadow);
+}
+.bitmap-props p {
+  margin: 4px 0;
+}
+.bitmap-test {
+  min-height: 2.6em;
+  font-size: 11px;
+}

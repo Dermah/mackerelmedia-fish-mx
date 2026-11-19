@@ -12,9 +12,10 @@ import { duplicateScene, moveScene, renameScene } from '../core/scenes'
 import { clientToLocal } from './Stage'
 import { ColorButton, swatches } from './ColorButton'
 import { askEnvelope, effects } from './SoundDialog'
+import { askBitmap } from './BitmapDialog'
 import { Icon } from './icons'
 import { effectTransform, type ColorEffect, type ColorTransform } from '../core/color'
-import { fillCss, isGradient } from '../core/fill'
+import { fillCss, isBitmapFill, isGradient } from '../core/fill'
 import { signal } from '@preact/signals'
 import type { FrameSound, Instance, Item, Text, TextAlign } from '../core/model'
 import { fonts } from '../core/text'
@@ -418,7 +419,8 @@ function Library() {
           <li
             class={b.id === pickedId ? 'selected' : ''}
             onPointerDown={() => startDrag(b.id)}
-            onContextMenu={(e) => (setPicked(b.id), showContext(e, ['Delete'], { Delete: () => remove(b.id) }))}
+            onDblClick={() => askBitmap(b.id)}
+            onContextMenu={(e) => (setPicked(b.id), showContext(e, ['Properties...', 'Delete'], { 'Properties...': () => askBitmap(b.id), Delete: () => remove(b.id) }))}
           >
             <Icon name="bitmap" />
             <span class="tl-name">{b.name}</span>
@@ -528,9 +530,10 @@ const gradientStop = signal(0) // which gradient pointer the Mixer is editing
 function ColorMixer() {
   const which = activeColor.value
   const c = (which === 'stroke' ? strokeColor : fillColor).value
-  const g = isGradient(c) ? c : null
+  const g = isGradient(c) ? c : null, bmp = isBitmapFill(c) ? c : null
   const at = g ? Math.min(gradientStop.value, g.stops.length - 1) : 0
-  const cur = g ? g.stops[at].color : (c as string | null)
+  const cur = g ? g.stops[at].color : typeof c === 'string' ? c : null
+  const bitmaps = Object.values(committed.value.bitmaps ?? {})
   const alpha = cur && cur.length === 9 ? parseInt(cur.slice(7), 16) / 255 : 1
   // picking a colour keeps the alpha already set; Alpha 100% is plain '#rrggbb'
   const withAlpha = (hex: string, a = alpha) => hex.slice(0, 7) + (a < 1 ? Math.round(a * 255).toString(16).padStart(2, '0') : '')
@@ -538,6 +541,7 @@ function ColorMixer() {
   const set = (hex: string) => setExact(withAlpha(hex))
   const setKind = (kind: string) => {
     if (kind === 'solid') return setColor('fill', cur ?? '#000000')
+    if (kind === 'bitmap') return bitmaps[0] ? setColor('fill', { kind: 'bitmap', bitmapId: bitmaps[0].id, matrix: [1, 0, 0, 1, 0, 0] }) : alert('Import a bitmap first (File > Import to Library).')
     const stops = g?.stops ?? [{ at: 0, color: '#ffffff' }, { at: 1, color: cur ?? '#000000' }]
     gradientStop.value = 0
     setColor('fill', { kind: kind as 'linear' | 'radial', stops, matrix: g?.matrix ?? [1, 0, 0, 1, 0, 0] })
@@ -580,10 +584,11 @@ function ColorMixer() {
           <ColorButton which="stroke" icon="pencil" />
           <ColorButton which="fill" icon="paintBucket" />
         </div>
-        <select class="field" aria-label="Fill style" disabled={which === 'stroke'} value={g?.kind ?? 'solid'} onChange={(e) => setKind(e.currentTarget.value)}>
+        <select class="field" aria-label="Fill style" disabled={which === 'stroke'} value={bmp ? 'bitmap' : g?.kind ?? 'solid'} onChange={(e) => setKind(e.currentTarget.value)}>
           <option value="solid">Solid</option>
           <option value="linear">Linear</option>
           <option value="radial">Radial</option>
+          <option value="bitmap">Bitmap</option>
         </select>
         <div class="mixer-rgb">
           {['R', 'G', 'B'].map((k, i) => (
@@ -602,6 +607,14 @@ function ColorMixer() {
         <div class="mixer-gradient" style={`background:${fillCss({ ...g, kind: 'linear' })}`} onPointerDown={addStop}>
           {g.stops.map((s, i) => (
             <i class={'mixer-stop' + (i === at ? ' active' : '')} style={`left:${s.at * 100}%;--c:${s.color}`} onPointerDown={grabStop(i)} />
+          ))}
+        </div>
+      )}
+      {bmp && (
+        <div class="mixer-bitmaps" role="listbox" aria-label="Bitmaps">
+          {bitmaps.map((b) => (
+            <img src={b.src} alt={b.name} title={b.name} role="option" aria-selected={b.id === bmp.bitmapId} class={b.id === bmp.bitmapId ? 'selected' : ''}
+              onClick={() => setColor('fill', { kind: 'bitmap', bitmapId: b.id, matrix: [1, 0, 0, 1, 0, 0] })} />
           ))}
         </div>
       )}

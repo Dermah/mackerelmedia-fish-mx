@@ -174,6 +174,8 @@ export function lerpColor(a: string, b: string, t: number) {
   return '#' + (out[3] === 'ff' ? out.slice(0, 3) : out).join('')
 }
 function lerpFill(a: Fill, b: Fill, t: number): Fill {
+  if (typeof a === 'object' && a.kind === 'bitmap') return t < 0.5 || typeof b !== 'object' || b.kind !== 'bitmap' ? a : b // bitmap fills switch over midway
+  if (typeof b === 'object' && b.kind === 'bitmap') return t < 0.5 ? a : b
   if (!isGradient(a) && !isGradient(b)) return lerpColor(a, b, t)
   if (isGradient(a) && isGradient(b) && a.kind === b.kind && a.stops.length === b.stops.length)
     return {

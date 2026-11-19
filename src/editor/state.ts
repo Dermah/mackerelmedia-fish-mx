@@ -1,5 +1,5 @@
 import { batch, computed, effect, signal } from '@preact/signals'
-import { fillFor, isGradient, type Fill } from '../core/fill'
+import { fillFor, isBitmapFill, isGradient, type Fill } from '../core/fill'
 import { identity, multiply, scaleOf, transformRect, translation, type Matrix } from '../core/matrix'
 import { itemBounds } from '../core/items'
 import { union } from '../core/geom'
@@ -309,10 +309,10 @@ const editSelected = (fn: (p: Path) => Path) => {
 }
 export function setColor(which: 'stroke' | 'fill', c: Fill | null) {
   activeColor.value = which
-  if (which === 'stroke' && isGradient(c)) return // lines are solid
+  if (which === 'stroke' && typeof c === 'object' && c) return // lines are solid colours
   ;(which === 'stroke' ? strokeColor : fillColor).value = c as string
   if (!c) return
-  editSelected((p) => (which === 'fill' ? (p.fill ? { ...p, fill: isGradient(c) && isGradient(p.fill) ? { ...c, matrix: p.fill.matrix } : fillFor(c, p.cmds) } : p) : p.stroke ? { ...p, stroke: { ...p.stroke, color: c as string } } : p))
+  editSelected((p) => (which === 'fill' ? (p.fill ? { ...p, fill: isGradient(c) && isGradient(p.fill) ? { ...c, matrix: p.fill.matrix } : isBitmapFill(c) && isBitmapFill(p.fill) ? { ...c, matrix: p.fill.matrix } : fillFor(c, p.cmds) } : p) : p.stroke ? { ...p, stroke: { ...p.stroke, color: c as string } } : p))
 }
 export function setStrokeWidth(w: number) {
   if (!(w > 0)) return

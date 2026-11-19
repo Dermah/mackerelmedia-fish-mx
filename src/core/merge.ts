@@ -5,7 +5,7 @@
 import paper from 'paper/dist/paper-core'
 import { brushCmds, pointOn } from './geom'
 import { newId, type Cmd, type Path, type Point } from './model'
-import { isGradient, type Fill } from './fill'
+import type { Fill } from './fill'
 
 paper.setup(new paper.Size(1, 1))
 type Item = paper.PathItem
@@ -61,7 +61,7 @@ function pieces(item: Item): Item[] {
 const strands = (item: Item): paper.Path[] =>
   (item instanceof paper.CompoundPath ? (item.children as paper.Path[]) : [item as paper.Path]).filter((p) => p.segments.length > 1 && p.length > 1e-3)
 
-const sameFill = (a: Fill, b: Fill) => !isGradient(a) && !isGradient(b) && a.toLowerCase() === b.toLowerCase()
+const sameFill = (a: Fill, b: Fill) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase()
 const touches = (a: Item, b: Item) => a.bounds.intersects(b.bounds, 0.01)
 const overlaps = (a: Item, b: Item) => touches(a, b) && (a.intersects(b) || a.contains(b.interiorPoint) || b.contains(a.interiorPoint))
 

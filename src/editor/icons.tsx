@@ -25,6 +25,7 @@ const icons = {
   noColor: `<rect x="3.5" y="3.5" width="9" height="9" fill="#fff" stroke="#000"/><path d="M4 12l8-8" stroke="#f00"/>`,
   swap: `<path d="M4.5 13V5.5H11M8.5 3l2.5 2.5L8.5 8" ${S}/>`,
   magnet: `<path d="M3.5 2.5v6a4.5 4.5 0 009 0v-6h-3v6a1.5 1.5 0 01-3 0v-6z" fill="#c00" stroke="#000"/>`,
+  magicWand: `<path d="M2 14l8-8" stroke="#000" stroke-width="2"/><path d="M11.5 1.5l.7 1.800 1.800.7-1.800.7-.7 1.800-.7-1.800-1.800-.7 1.800-.7z" fill="#fc0" stroke="#000" stroke-width=".6"/>`,
   lassoPolygon: `<path d="M2.5 6.5l5-4 6 3-2 7-7-1z" fill="#fff" stroke="#000" stroke-dasharray="2 1"/>`,
   lockFill: `<defs><linearGradient id="lf-g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#36c"/></linearGradient></defs><rect x="1.5" y="6.5" width="13" height="8" fill="url(#lf-g)" stroke="#000"/><rect x="5.5" y="4.5" width="5" height="4" fill="#fc3" stroke="#000"/><path d="M6.5 4.5V3a1.5 1.5 0 013 0v1.5" fill="none" stroke="#000"/>`,
   smooth: `<path d="M3 12C5 2 11 2 13 12" ${S}/><path d="M12 13.5h3" stroke="#000"/>`,

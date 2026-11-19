@@ -96,3 +96,22 @@ export function traceColors(rgba: Uint8ClampedArray, w: number, h: number, thres
     return [{ color: '#' + hex(r / n) + hex(g / n) + hex(b / n), loops: traceMask((x, y) => label[y * w + x] === c, w, h) }]
   })
 }
+
+/**
+ * Magic Wand: the pixels joined to (x, y) whose colour is within `threshold` of its own (largest difference
+ * in any of red, green and blue), as a mask. Transparent pixels never join.
+ */
+export function wandMask(rgba: Uint8ClampedArray, w: number, h: number, x: number, y: number, threshold: number): Uint8Array {
+  const mask = new Uint8Array(w * h)
+  const s = (y * w + x) * 4, [r, g, b] = [rgba[s], rgba[s + 1], rgba[s + 2]]
+  if (rgba[s + 3] < 128) return mask
+  const near = (i: number) => rgba[i * 4 + 3] >= 128 && Math.max(Math.abs(rgba[i * 4] - r), Math.abs(rgba[i * 4 + 1] - g), Math.abs(rgba[i * 4 + 2] - b)) <= threshold
+  const stack = [y * w + x]
+  mask[y * w + x] = 1
+  while (stack.length) {
+    const i = stack.pop()!, px = i % w
+    for (const j of [px > 0 ? i - 1 : -1, px < w - 1 ? i + 1 : -1, i - w, i + w])
+      if (j >= 0 && j < w * h && !mask[j] && near(j)) (mask[j] = 1), stack.push(j)
+  }
+  return mask
+}

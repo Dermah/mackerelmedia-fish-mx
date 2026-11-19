@@ -426,6 +426,31 @@ const exportMovie = () => {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
+/** An animated GIF's frames as PNG data URLs, or null for a still image or a browser without ImageDecoder. */
+async function gifFrames(file: File): Promise<string[] | null> {
+  const Decoder = (globalThis as any).ImageDecoder
+  if (file.type !== 'image/gif' || !Decoder) return null
+  try {
+    const dec = new Decoder({ data: await file.arrayBuffer(), type: 'image/gif' })
+    await dec.tracks.ready
+    await dec.completed
+    const n = Math.min(200, dec.tracks.selectedTrack.frameCount) // shortcut: at most 200 frames; longer GIFs are cut short
+    if (n < 2) return null
+    const out: string[] = []
+    for (let i = 0; i < n; i++) {
+      const { image } = await dec.decode({ frameIndex: i })
+      const c = document.createElement('canvas')
+      ;[c.width, c.height] = [image.displayWidth, image.displayHeight]
+      c.getContext('2d')!.drawImage(image, 0, 0)
+      image.close()
+      out.push(c.toDataURL('image/png'))
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
 /** File > Import (onto the stage at the top-left, and into the Library) and Import to Library: PNG, JPEG, GIF or WebP images, and sounds (Library only, as in Flash). */
 const importImage = (toStage: boolean) => () => {
   const input = document.createElement('input')
@@ -457,6 +482,25 @@ const importImage = (toStage: boolean) => () => {
       const ok = /^data:image\/(png|jpeg|gif|webp);base64,/.test(src) && (await img.decode().then(() => true, () => false))
       if (!ok) {
         alert(`"${file.name}" could not be read as a PNG, JPEG, GIF or WebP image.`)
+        continue
+      }
+      const frames = await gifFrames(file)
+      if (frames) {
+        // an animated GIF: a bitmap per frame in the Library and, on the stage, a keyframe per frame (as Flash did)
+        const ids = frames.map(() => newId())
+        frames.forEach((f, i) => (d = { ...d, bitmaps: { ...d.bitmaps, [ids[i]]: { id: ids[i], name: `${file.name} ${i + 1}`, src: f, width: img.naturalWidth, height: img.naturalHeight } } }))
+        if (toStage && canEdit.value) {
+          const f0 = loc.value.frame
+          d = updateLayer(d, loc.value, loc.value.layer, (l) => {
+            let x = l
+            ids.forEach((id, i) => {
+              if (i) x = insertKeyframe(x, f0 + i, true)
+              const item: Item = { type: 'bitmap', id: newId(), bitmapId: id, matrix: identity }
+              x = { ...x, keyframes: x.keyframes.map((k) => (k.index === f0 + i || (i === 0 && k === keyframeAt(x, f0)) ? { ...k, items: i ? [item] : [...k.items, item] } : k)) }
+            })
+            return x
+          })
+        }
         continue
       }
       const id = newId()

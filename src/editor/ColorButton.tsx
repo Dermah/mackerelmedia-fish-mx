@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals'
 import { Icon, type IconName } from './icons'
 import { fillCss, type Fill } from '../core/fill'
-import { activeColor, fillColor, setColor, strokeColor } from './state'
+import { activeColor, committed, fillColor, setColor, strokeColor } from './state'
 
 // Web-safe 216 laid out in six 6x6 blocks, plus a column of greys and primaries, as in Flash.
 const hex = (n: number) => (n * 0x33).toString(16).padStart(2, '0')
@@ -19,7 +19,7 @@ addEventListener('keydown', (e) => e.key === 'Escape' && (popup.value = null))
 const current = (w: Which) => (w === 'stroke' ? strokeColor : fillColor).value
 
 export const Swatch = ({ color }: { color: Fill | null }) => (
-  <span class={'swatch' + (color ? '' : ' none')} style={color ? `background:${fillCss(color)}` : ''} />
+  <span class={'swatch' + (color ? '' : ' none')} style={color ? `background:${fillCss(color, typeof color === 'object' && color.kind === 'bitmap' ? committed.value.bitmaps?.[color.bitmapId]?.src : undefined)}` : ''} />
 )
 
 /** A stroke or fill swatch that opens the palette popup. */

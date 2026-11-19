@@ -40,7 +40,11 @@ export type Text = {
 export type BitmapItem = { type: 'bitmap'; id: string; bitmapId: string; matrix: Matrix; pivot?: Point; locked?: boolean }
 export type Item = Shape | Group | Instance | Text | BitmapItem
 /** An imported image in the Library, kept in the document as a data URL so files stay self-contained. */
-export type Bitmap = { id: string; name: string; src: string; width: number; height: number }
+export type Bitmap = {
+  id: string; name: string; src: string; width: number; height: number
+  /** Bitmap Properties: Allow Smoothing (default on); Compression, applied when publishing: Photo re-encodes as JPEG at `quality` (else the document's), Lossless keeps the original. */
+  smoothing?: boolean; compression?: 'photo' | 'lossless'; quality?: number
+}
 
 export type SymbolKind = 'graphic' | 'movieclip' | 'button'
 export type Sym = { id: string; name: string; kind: SymbolKind; timeline: Timeline }
@@ -83,6 +87,21 @@ export type Doc = {
   bitmaps?: Record<string, Bitmap>
   sounds?: Record<string, Sound>
   scenes: Scene[]
+  /** File > Publish Settings (all optional: the defaults publish an HTML page that fills the window). */
+  publish?: PublishSettings
+}
+export type PublishSettings = {
+  /** Which files Publish makes: the HTML page (default), the .fish document, an animated GIF, a PNG of the first frame. */
+  formats?: { html?: boolean; fish?: boolean; gif?: boolean; png?: boolean }
+  /** Size on the page: the movie's own (default), set pixels, or a percentage of the window. */
+  dimensions?: 'match' | 'pixels' | 'percent'; width?: number; height?: number
+  /** Paused at Start: waits for a click. Loop (default on): back to frame 1 after the last. */
+  paused?: boolean; loop?: boolean
+  /** Fitting the movie to its box: Show All (default, letterboxed), No Border (fills, cropping), Exact Fit (stretches). */
+  scale?: 'showAll' | 'noBorder' | 'exactFit'
+  /** JPEG quality for bitmaps with Photo compression (default 80). */
+  quality?: number
+  title?: string
 }
 
 /**
@@ -185,6 +204,12 @@ export function parseDoc(text: string): Doc {
   if (!(d.width > 0) || !(d.height > 0) || !(d.fps > 0) || !num(d.width + d.height + d.fps)) bad('bad document size or frame rate')
   if (typeof d.background !== 'string' || !/^#[0-9a-f]{6}$/i.test(d.background)) bad('bad background colour')
   const library = d.library && typeof d.library === 'object' && !Array.isArray(d.library) ? d.library : bad('bad library')
+  const pub = d.publish
+  if (pub !== undefined && (typeof pub !== 'object' || pub === null || Array.isArray(pub) ||
+    (pub.formats !== undefined && (typeof pub.formats !== 'object' || !Object.values(pub.formats ?? {}).every((v) => typeof v === 'boolean'))) ||
+    (pub.dimensions !== undefined && !['match', 'pixels', 'percent'].includes(pub.dimensions)) || (pub.scale !== undefined && !['showAll', 'noBorder', 'exactFit'].includes(pub.scale)) ||
+    [pub.width, pub.height, pub.quality].some((n) => n !== undefined && !(num(n) && n >= 0 && n <= 10000)) ||
+    [pub.paused, pub.loop].some((b) => b !== undefined && typeof b !== 'boolean') || (pub.title !== undefined && typeof pub.title !== 'string'))) bad('bad publish settings')
   const bitmaps = d.bitmaps === undefined ? {} : d.bitmaps && typeof d.bitmaps === 'object' && !Array.isArray(d.bitmaps) ? d.bitmaps : bad('bad bitmaps')
   const sounds = d.sounds === undefined ? {} : d.sounds && typeof d.sounds === 'object' && !Array.isArray(d.sounds) ? d.sounds : bad('bad sounds')
   for (const [id, s] of Object.entries<any>(sounds))
@@ -192,6 +217,7 @@ export function parseDoc(text: string): Doc {
   for (const [id, b] of Object.entries<any>(bitmaps))
     // only embedded images: a web address would be fetched just by opening the file
     if (b?.id !== id || typeof b.name !== 'string' || typeof b.src !== 'string' || !/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]*$/.test(b.src) || !(b.width > 0) || !(b.height > 0) || !num(b.width + b.height)) bad('bad bitmap')
+    else if ((b.smoothing !== undefined && typeof b.smoothing !== 'boolean') || (b.compression !== undefined && !['photo', 'lossless'].includes(b.compression)) || (b.quality !== undefined && !(num(b.quality) && b.quality >= 0 && b.quality <= 100))) bad('bad bitmap properties')
 
   const checkItems = (items: unknown, depth: number) => {
     if (depth > 32) bad('groups nested too deeply')
@@ -203,7 +229,7 @@ export function parseDoc(text: string): Doc {
           for (const c of list(p.cmds, 'bad path')) if (!Array.isArray(c) || arity[c[0]] !== c.length || !c.slice(1).every(num)) bad('bad path command')
           const f = p.fill
           const color = (c: unknown) => typeof c === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c)
-          if (f !== undefined && typeof f !== 'string' && !(
+          if (f !== undefined && typeof f !== 'string' && !(f?.kind === 'bitmap' && typeof f.bitmapId === 'string' && Array.isArray(f.matrix) && f.matrix.length === 6 && f.matrix.every(num)) && !(
             ['linear', 'radial'].includes(f?.kind) && Array.isArray(f.matrix) && f.matrix.length === 6 && f.matrix.every(num) &&
             Array.isArray(f.stops) && f.stops.length >= 1 && f.stops.length <= 16 && f.stops.every((s: any) => num(s?.at) && color(s.color))
           )) bad('bad fill')
