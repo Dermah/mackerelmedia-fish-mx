@@ -629,9 +629,12 @@ function Answers() {
 }
 
 // Actions: the script on the selected button instance, else on the current keyframe (Expert mode only).
-function Actions() {
+const selectedButton = () => {
   const picked = baseItems.value.filter((i) => selection.value.has(i.id))
-  const inst = picked.length === 1 && picked[0].type === 'instance' && committed.value.library[picked[0].symbolId]?.kind === 'button' ? picked[0] : null
+  return picked.length === 1 && picked[0].type === 'instance' && committed.value.library[picked[0].symbolId]?.kind === 'button' ? picked[0] : null
+}
+function Actions() {
+  const inst = selectedButton()
   const k = inst ? null : keyframeAt(layers.value[loc.value.layer], loc.value.frame)
   const src = (inst ? inst.script : k?.script) ?? ''
   const target = inst ? 'b' + inst.id : `f${loc.value.scene}/${loc.value.symbol}/${loc.value.layer}/${k?.index}`
@@ -665,7 +668,7 @@ function Actions() {
 export type PanelDef = { id: string; title: string; tab: string; open: boolean; body: () => ComponentChildren }
 
 export const bottomPanels: PanelDef[] = [
-  { id: 'actions', title: 'Actions - Frame', tab: 'Actions', open: false, body: Actions },
+  { id: 'actions', get title() { return selectedButton() ? 'Actions - Button' : 'Actions - Frame' }, tab: 'Actions', open: false, body: Actions },
   { id: 'props', title: 'Properties', tab: 'Properties', open: true, body: Properties },
 ]
 export const sidePanels: PanelDef[] = [

@@ -127,6 +127,13 @@ select.field {
   text-align: center;
 }
 
+.phone .wbtn {
+  width: 28px;
+  height: 24px;
+  font-size: 14px;
+  line-height: 24px;
+}
+
 /* Menu bar */
 .menubar {
   display: flex;
