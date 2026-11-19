@@ -718,7 +718,9 @@ addEventListener('keydown', (e) => {
     if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) testing.value = null
     return
   }
-  if (target.closest?.('input, select, textarea') || (e.key === 'Enter' && target.closest?.('button, [role=button]'))) return
+  // Enter presses a keyboard-focused button; a button merely clicked with the mouse keeps Enter for Play
+  const keyButton = target.closest?.('button, [role=button]')?.matches(':focus-visible')
+  if (target.closest?.('input, select, textarea') || (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && keyButton)) return
   const ctrl = e.ctrlKey || e.metaKey
   const k = e.key.toLowerCase()
   if (penBusy() && (k === 'enter' || k === 'escape')) return finishPen()
