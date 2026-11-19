@@ -9,7 +9,7 @@ import { pointOn } from './geom'
 export type Tween = {
   /** motion: groups, symbols and text move; shape: the raw drawing morphs into the next keyframe's. */
   kind: 'motion' | 'shape'
-  /** Shape tweens: Flash's Blend setting (stored; both blend the same way for now). */
+  /** Shape tweens: Flash's Blend setting (Distributive smooths the shapes in between; Angular keeps corners). */
   blend?: 'distributive' | 'angular'
   /** -100 (ease in: starts slow) to 100 (ease out: ends slow), as in Flash's Ease field. */
   ease: number
@@ -94,7 +94,7 @@ function shapeAt(k: Keyframe, end: Keyframe, t: number): Item[] {
     morphs.set(k, (m = { end, m: prepareMorph(drawing(k.items), drawing(end.items), hints) }))
   }
   const shape = k.items.find((i) => i.type === 'shape')
-  const paths = morphAt(m.m, t)
+  const paths = morphAt(m.m, t, k.tween?.blend)
   // groups and symbols on a shape-tweened keyframe stay put, as in Flash
   return shape ? k.items.map((i) => (i === shape ? { ...shape, paths } : i)) : [{ type: 'shape', id: 'morph', paths }, ...k.items]
 }

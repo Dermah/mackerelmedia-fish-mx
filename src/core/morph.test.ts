@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { bounds, ovalCmds, rectCmds } from './geom'
 import { morphAt, prepareMorph } from './morph'
-import type { Path } from './model'
+import type { Cmd, Path, Point } from './model'
 import { itemsAt } from './tween'
 import { defaultTween } from './tween'
 
@@ -84,4 +84,29 @@ test('colours with alpha blend and transform', async () => {
   expect(lerpColor('#ff000000', '#ff0000', 0.5)).toBe('#ff000080')
   expect(lerpColor('#000000', '#ffffff', 0.5)).toBe('#808080')
   expect(transformColor([1, 1, 1, 0.5, 0, 0, 0, 0], '#ff000080')).toBe('rgba(255,0,0,0.25098039215686274)')
+})
+
+test('two or more shape hints pin every hinted point', async () => {
+  const { prepareMorph, morphAt } = await import('./morph')
+  const sq = (x: number, y: number, s: number) => ({ id: 'p', fill: '#000000', cmds: [['M', x, y], ['L', x + s, y], ['L', x + s, y + s], ['L', x, y + s], ['Z']] as Cmd[] })
+  // hints: two corners of a square go to unusual places on a square elsewhere (a quarter turn)
+  const hints: [Point, Point][] = [[{ x: 0, y: 0 }, { x: 110, y: 0 }], [{ x: 10, y: 10 }, { x: 100, y: 10 }]]
+  const m = prepareMorph([sq(0, 0, 10)], [sq(100, 0, 10)], hints)
+  const anchors = (t: number) => morphAt(m, t)[0].cmds.flatMap((c) => (c[0] === 'M' || c[0] === 'C' ? [{ x: c.at(-2) as number, y: c.at(-1) as number }] : []))
+  const has = (pts: Point[], p: Point) => pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.01)
+  const mid = anchors(0.5)
+  expect(has(mid, { x: 55, y: 0 })).toBe(true)
+  expect(has(mid, { x: 55, y: 10 })).toBe(true)
+  expect(has(anchors(1), { x: 110, y: 0 })).toBe(true)
+})
+
+test('Angular keeps a square square midway; Distributive rounds it, and both end exact', () => {
+  const sq = (x: number): Path => ({ id: 'p', fill: '#000000', cmds: rectCmds({ x, y: 0 }, { x: x + 10, y: 10 }) })
+  const m = prepareMorph([sq(0)], [sq(100)])
+  const ctl = (p: Path[]) => JSON.stringify(p[0].cmds)
+  const b0 = bounds(morphAt(m, 0.5, 'angular')[0].cmds), b1 = bounds(morphAt(m, 0.5, 'distributive')[0].cmds)
+  expect(b0).toEqual({ x: 50, y: 0, w: 10, h: 10 })
+  expect(ctl(morphAt(m, 0.5, 'distributive'))).not.toEqual(ctl(morphAt(m, 0.5, 'angular')))
+  expect(b1.w).toBeLessThan(12) // rounds and bulges a little, never wildly
+  expect(ctl(morphAt(m, 1, 'distributive'))).toEqual(ctl(morphAt(m, 1, 'angular')))
 })

@@ -82,10 +82,80 @@ const nearest = (segs: Point[][], p: Point) => {
 const pinsFor = (a: Ring[], r: number, segs: Point[][], hints: [Point, Point][]): [number, Point][] =>
   hints.filter(([p]) => a.every((o, j) => nearest(o.segs, p).d >= nearest(a[r].segs, p).d || j === r)).map(([p, q]) => [nearest(segs, p).i, q])
 
+// Pinning: with two or more hints on a closed outline, both outlines are cut at the hints and each stretch
+// between neighbouring hints blends into its partner, so every hint lands where it should.
+const at3 = (s: Point[], t: number) => {
+  const u = 1 - t
+  return { x: u * u * u * s[0].x + 3 * u * u * t * s[1].x + 3 * u * t * t * s[2].x + t * t * t * s[3].x, y: u * u * u * s[0].y + 3 * u * u * t * s[1].y + 3 * u * t * t * s[2].y + t * t * t * s[3].y }
+}
+function splitAt(s: Point[], t: number): [Point[], Point[]] {
+  const [a, b, c] = [lerpP(s[0], s[1], t), lerpP(s[1], s[2], t), lerpP(s[2], s[3], t)]
+  const [d, e] = [lerpP(a, b, t), lerpP(b, c, t)], m = lerpP(d, e, t)
+  return [[s[0], a, d, m], [m, e, c, s[3]]]
+}
+/** Where on the outline a point is nearest: piece index plus how far along it (0 to 1), as one number. */
+function locate(segs: Point[][], p: Point): number {
+  let best = 0, d = Infinity
+  segs.forEach((s, i) => {
+    for (let k = 0; k <= 32; k++) {
+      const q = at3(s, k / 32), e = (q.x - p.x) ** 2 + (q.y - p.y) ** 2
+      if (e < d) (d = e), (best = i + k / 32)
+    }
+  })
+  return best
+}
+/** The outline cut at the given places (ascending), as stretches starting at the first cut and going round. */
+function cutRing(segs: Point[][], cuts: number[]): Point[][][] {
+  const n = segs.length, pieces: { seg: Point[]; start: boolean }[] = []
+  const snapped = cuts.map((c) => (c % 1 < 1e-3 ? Math.floor(c) : c % 1 > 1 - 1e-3 ? Math.ceil(c) % n : c))
+  segs.forEach((seg, i) => {
+    const ts = snapped.filter((c) => c >= i && c < i + 1).map((c) => c - i).sort((x, y) => x - y)
+    let rest = seg, done = 0, start = ts[0] === 0
+    for (const t of ts.filter((t) => t > 0)) {
+      const [l, r] = splitAt(rest, (t - done) / (1 - done))
+      pieces.push({ seg: l, start }), (rest = r), (done = t), (start = true)
+    }
+    pieces.push({ seg: rest, start })
+  })
+  const first = pieces.findIndex((p) => p.start)
+  const turned = [...pieces.slice(first), ...pieces.slice(0, first)], out: Point[][][] = []
+  for (const p of turned) p.start || !out.length ? out.push([p.seg]) : out.at(-1)!.push(p.seg)
+  return out
+}
+/** Both outlines cut at their hints and matched stretch by stretch, or null to fall back to turning. */
+function pinned(p: Ring, q: Ring, hints: [Point, Point][]): [Point[][], Point[][]] | null {
+  if (hints.length < 2 || !p.closed || !q.closed) return null
+  const order = hints.map((h) => ({ h, at: locate(p.segs, h[0]) })).sort((x, y) => x.at - y.at)
+  // in order going round (one wrap-around allowed)
+  const turns = (xs: number[]) => xs.filter((x, i) => x < xs[(i + xs.length - 1) % xs.length]).length <= 1
+  let qs = q.segs, bAt = order.map((o) => locate(qs, o.h[1]))
+  if (!turns(bAt)) (qs = reverse(qs)), (bAt = order.map((o) => locate(qs, o.h[1])))
+  if (!turns(bAt)) return null // the hints are crossed: no consistent order
+  const arcsA = cutRing(p.segs, order.map((o) => o.at))
+  // B's cuts in A's hint order, rotated to start at the first hint
+  const arcsB = cutRing(qs, [...bAt].sort((x, y) => x - y))
+  const firstB = [...bAt].sort((x, y) => x - y).indexOf(bAt[0])
+  const B = [...arcsB.slice(firstB), ...arcsB.slice(0, firstB)]
+  if (arcsA.length !== B.length) return null
+  const A2: Point[][] = [], B2: Point[][] = []
+  arcsA.forEach((arc, j) => {
+    const k = Math.max(arc.length, B[j].length, 4)
+    A2.push(...grow(arc, k)), B2.push(...grow(B[j], k))
+  })
+  return [A2, B2]
+}
+const hintsFor = (a: Ring[], r: number, hints: [Point, Point][]) =>
+  hints.filter(([p]) => a.every((o, j) => j === r || nearest(o.segs, p).d >= nearest(a[r].segs, p).d))
+
 function match(a: Ring[], b: Ring[], hints: [Point, Point][] = []): [Ring[], Ring[]] {
   const n = Math.max(a.length, b.length), A: Ring[] = [], B: Ring[] = []
   for (let i = 0; i < n; i++) {
     const p = a[i] ?? collapsed(b[i]), q = b[i] ?? collapsed(a[i])
+    const pin = a[i] && b[i] ? pinned(p, q, hintsFor(a, i, hints)) : null
+    if (pin) {
+      A.push({ segs: pin[0], closed: true }), B.push({ segs: pin[1], closed: true })
+      continue
+    }
     const k = Math.max(p.segs.length, q.segs.length, 16) // enough points along both that the least-movement turn is clear
     const ps = grow(p.segs, k)
     A.push({ segs: ps, closed: p.closed })
@@ -161,12 +231,28 @@ export function prepareMorph(from: Path[], to: Path[], hints: [Point, Point][] =
   return out
 }
 
+/**
+ * Distributive blend: midway the outline is smoothed through its points (Catmull-Rom), so corners round
+ * off and come back by the end, as Flash's default blend looked. Angular keeps corners and straight edges.
+ */
+function smooth(segs: Point[][], closed: boolean, w: number): Point[][] {
+  const n = segs.length, P = (i: number) => (closed ? segs[(i + n) % n][0] : i >= n ? segs[n - 1][3] : segs[Math.max(0, i)][0])
+  const tan = (i: number) => { const a = P(i - 1), b = P(i + 1); return { x: (b.x - a.x) / 6, y: (b.y - a.y) / 6 } }
+  return segs.map((s, i) => {
+    const t0 = tan(i), t1 = tan(i + 1)
+    const c1 = { x: s[0].x + t0.x, y: s[0].y + t0.y }, c2 = { x: s[3].x - t1.x, y: s[3].y - t1.y }
+    return [s[0], lerpP(s[1], c1, w), lerpP(s[2], c2, w), s[3]]
+  })
+}
+
 /** The morph at `t` (0 to 1) as paths. */
-export function morphAt(morphs: Morph[], t: number): Path[] {
+export function morphAt(morphs: Morph[], t: number, blend: 'distributive' | 'angular' = 'distributive'): Path[] {
+  const w = blend === 'distributive' ? 4 * t * (1 - t) : 0
   return morphs.map(({ from, to, a, b }) => {
     const cmds: Cmd[] = []
     a.forEach((ring, r) => {
-      const segs = ring.segs.map((s, i) => s.map((p, j) => lerpP(p, b[r].segs[i][j], t)))
+      const raw = ring.segs.map((s, i) => s.map((p, j) => lerpP(p, b[r].segs[i][j], t)))
+      const segs = w ? smooth(raw, ring.closed && b[r].closed, w) : raw
       cmds.push(['M', segs[0][0].x, segs[0][0].y])
       for (const s of segs) cmds.push(['C', s[1].x, s[1].y, s[2].x, s[2].y, s[3].x, s[3].y])
       if (ring.closed || b[r].closed) cmds.push(['Z'])
